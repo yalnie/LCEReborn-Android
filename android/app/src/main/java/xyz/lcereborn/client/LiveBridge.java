@@ -49,6 +49,10 @@ public class LiveBridge {
     public void start() {
         if (running || token == null || token.isEmpty()) return;
         dir.mkdirs();
+        try {
+            writeText("auth.state", "ready\n");
+        } catch (IOException ignored) {
+        }
         running = true;
         worker = new Thread(this::loop, "LceLiveBridge");
         worker.setDaemon(true);
@@ -167,7 +171,8 @@ public class LiveBridge {
     private void sendPresence() {
         try {
             JSONObject body = new JSONObject();
-            body.put("presence", "In-Game (Android)");
+            body.put("status", "game");
+            body.put("activity", "");
             apiJson("/v1/presence", "POST", body);
         } catch (Exception ignored) {
         }

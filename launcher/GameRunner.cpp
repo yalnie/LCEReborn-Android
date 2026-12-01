@@ -141,6 +141,7 @@ bool GameRunner::Start(const Profile& profile, QString* error, const QString& li
     envKeys << "LCE_PROFILE_ID";
     envValues << profile.id;
     if (!liveDirectory.isEmpty()) { envKeys << "LCE_LIVE_DIR"; envValues << liveDirectory; }
+    if (profile.live && !profile.uuid.isEmpty()) { envKeys << "LCE_LIVE_ACCOUNT_UUID"; envValues << profile.uuid; }
     if (!liveUserId.isEmpty()) { envKeys << "LCE_LIVE_USER_ID"; envValues << liveUserId; }
     if (!liveSkinPath.isEmpty()) { envKeys << "LCE_LIVE_SKIN_PATH"; envValues << liveSkinPath; }
     if (!liveCapePath.isEmpty()) { envKeys << "LCE_LIVE_CAPE_PATH"; envValues << liveCapePath; }

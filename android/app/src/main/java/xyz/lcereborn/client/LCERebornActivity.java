@@ -48,6 +48,7 @@ public class LCERebornActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         Intent intent = getIntent();
         String liveDirFromEnv = null;
+        String liveAccountUuid = null;
         if (intent != null) {
             String[] envKeys = intent.getStringArrayExtra("lce_env_keys");
             String[] envValues = intent.getStringArrayExtra("lce_env_values");
@@ -59,6 +60,8 @@ public class LCERebornActivity extends SDLActivity {
                             android.system.Os.setenv(envKeys[i], envValues[i], true);
                             if ("LCE_LIVE_DIR".equals(envKeys[i])) {
                                 liveDirFromEnv = envValues[i];
+                            } else if ("LCE_LIVE_ACCOUNT_UUID".equals(envKeys[i])) {
+                                liveAccountUuid = envValues[i];
                             }
                         } catch (Exception ignored) {
                         }
@@ -86,7 +89,11 @@ public class LCERebornActivity extends SDLActivity {
                 android.system.Os.setenv("LCE_LIVE_DIR", liveDir.getAbsolutePath(), true);
             } catch (Exception ignored) {
             }
-            liveBridge = new LiveBridge(liveDir, liveToken);
+            java.io.File accountDir = (liveAccountUuid != null && !liveAccountUuid.isEmpty())
+                ? new java.io.File(new java.io.File(liveDir, "accounts"), liveAccountUuid)
+                : liveDir;
+            accountDir.mkdirs();
+            liveBridge = new LiveBridge(accountDir, liveToken);
             liveBridge.start();
         }
 

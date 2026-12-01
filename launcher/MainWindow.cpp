@@ -1153,11 +1153,17 @@ void MainWindow::StartGame()
         mRevokedGameAccounts.clear();
         for (const auto& record : mStore.Accounts().Records())
         {
-            if (!record.ready)
-                continue;
-            mGameAccountIds.insert(record.id);
             const QString uuid = LiveAccounts::PlayerUuid(record.id);
-            QDir().mkpath(liveDirectory + "/accounts/" + uuid);
+            const QString accountDir = liveDirectory + "/accounts/" + uuid;
+            QDir().mkpath(accountDir);
+            QSaveFile authState(accountDir + "/auth.state");
+            if (authState.open(QIODevice::WriteOnly))
+            {
+                authState.write(record.ready ? "ready\n" : "expired\n");
+                authState.commit();
+            }
+            if (record.ready)
+                mGameAccountIds.insert(record.id);
         }
         QJsonArray profiles;
         for (const Profile& saved : mStore.Profiles())
@@ -1179,7 +1185,11 @@ void MainWindow::StartGame()
         if (activeProfile.live)
         {
             if (const auto* account = mStore.Accounts().Find(activeProfile.accountId))
+            {
                 androidLiveToken = account->token;
+                activeProfile.uuid = LiveAccounts::PlayerUuid(account->id);
+                activeProfile.username = account->name;
+            }
         }
 #else
         if (mLiveBridge && mLiveBridge->state() != QProcess::NotRunning)
