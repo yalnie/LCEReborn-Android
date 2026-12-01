@@ -838,8 +838,12 @@ enum ColourMaskMode
 
 #if defined(__ANDROID__)
 typedef void(LCE_GL_APIENTRY* BufferStorageEXTFunction)(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
+typedef void(LCE_GL_APIENTRY* InvalidateFramebufferFunction)(GLenum target, GLsizei numAttachments,
+                                                             const GLenum* attachments);
 static const GLbitfield kMapPersistentBit = 0x0040;
 static const GLbitfield kMapCoherentBit = 0x0080;
+static InvalidateFramebufferFunction sInvalidateFramebuffer = NULL;
+static bool sInvalidateFramebufferLookedUp = false;
 #endif
 
 void Renderer::Device::StreamBuffer::Create(GLenum target, size_t size)
@@ -2890,6 +2894,20 @@ void Renderer::GammaCorrect()
 
         if (drawableWidth > 0 && drawableHeight > 0)
         {
+#if defined(__ANDROID__)
+            if (!sInvalidateFramebufferLookedUp)
+            {
+                sInvalidateFramebuffer = reinterpret_cast<InvalidateFramebufferFunction>(
+                    PcWindowGetProcAddress("glInvalidateFramebuffer"));
+                sInvalidateFramebufferLookedUp = true;
+            }
+            if (sInvalidateFramebuffer != NULL && mDevice->mMainFramebuffer != 0)
+            {
+                mDevice->BindFramebuffer(mDevice->mMainFramebuffer);
+                const GLenum attachments[1] = {Gl::DEPTH_STENCIL_ATTACHMENT};
+                sInvalidateFramebuffer(Gl::FRAMEBUFFER, 1, attachments);
+            }
+#endif
             mDevice->BindFramebuffer(0);
             mDevice->SetCapability(Capability_Scissor, Gl::SCISSOR_TEST, false);
             mDevice->SetCapability(Capability_DepthTest, Gl::DEPTH_TEST, false);

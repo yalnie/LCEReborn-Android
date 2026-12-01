@@ -70,14 +70,8 @@ void ShaderPackManager::Initialise()
     mGlVendor = vendor ? reinterpret_cast<const char*>(vendor) : "";
     mGlRenderer = renderer ? reinterpret_cast<const char*>(renderer) : "";
     mGlVersion = std::max(330, ParseVersion(reinterpret_cast<const char*>(Gl::GetString(Gl::VERSION))));
-#if defined(__ANDROID__)
-    // OpenGL ES 3.2 supports compute and geometry stages; translated shaders emit #version 320 es.
-    mGlslVersion =
-        std::max(430, ParseVersion(reinterpret_cast<const char*>(Gl::GetString(Gl::SHADING_LANGUAGE_VERSION))));
-#else
     mGlslVersion =
         std::max(330, ParseVersion(reinterpret_cast<const char*>(Gl::GetString(Gl::SHADING_LANGUAGE_VERSION))));
-#endif
     mGlExtensions.clear();
     GLint extensionCount = 0;
     Gl::GetIntegerv(Gl::NUM_EXTENSIONS, &extensionCount);

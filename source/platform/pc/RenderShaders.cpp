@@ -1,6 +1,6 @@
 #if defined(__ANDROID__)
-#define LCE_GLSL_VER "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-#define LCE_GLSL_FRAG_VER "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+#define LCE_GLSL_VER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#define LCE_GLSL_FRAG_VER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #else
 #define LCE_GLSL_VER "#version 330 core\n"
 #define LCE_GLSL_FRAG_VER "#version 330 core\n"
@@ -70,7 +70,7 @@ const char* const kLighting = R"(
 vec4 Lighting(vec4 normal)
 {
     float lengthSquared = dot(normal, normal);
-    vec4 unit = lengthSquared > 0.0 ? normal * inversesqrt(max(lengthSquared, 1.0e-12)) : vec4(0.0);
+    vec4 unit = normal * (lengthSquared <= 0.0 ? 0.0 : inversesqrt(lengthSquared));
     float diffuse0 = max(dot(unit, uVC[18]), 0.0);
     float diffuse1 = max(dot(unit, uVC[19]), 0.0);
     return clamp(diffuse0 * uVC[20] + uVC[22] + diffuse1 * uVC[21], 0.0, 1.0);

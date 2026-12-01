@@ -1163,7 +1163,35 @@ void MainWindow::StartGame()
                 authState.commit();
             }
             if (record.ready)
+            {
                 mGameAccountIds.insert(record.id);
+                const QString cosmeticDir = LauncherPaths::DataDir() + "/live/cosmetics/" + record.id;
+                QFile skinFile(cosmeticDir + "/skin.png");
+                QFile capeFile(cosmeticDir + "/cape.png");
+                const QByteArray skinData = skinFile.open(QIODevice::ReadOnly) ? skinFile.readAll() : QByteArray();
+                const QByteArray capeData = capeFile.open(QIODevice::ReadOnly) ? capeFile.readAll() : QByteArray();
+                if (!skinData.isEmpty())
+                {
+                    QSaveFile outSkin(accountDir + "/skin.png");
+                    if (outSkin.open(QIODevice::WriteOnly)) { outSkin.write(skinData); outSkin.commit(); }
+                }
+                if (!capeData.isEmpty())
+                {
+                    QSaveFile outCape(accountDir + "/cape.png");
+                    if (outCape.open(QIODevice::WriteOnly)) { outCape.write(capeData); outCape.commit(); }
+                }
+                const QByteArray pack = BuildLiveCosmeticPck(record.id.toLongLong(), record.name, skinData, capeData);
+                if (!pack.isEmpty() && QDir().mkpath(packsDir))
+                {
+                    QSaveFile output(packsDir + "/LCE-Live-Cosmetics-" + record.id + ".pck");
+                    if (output.open(QIODevice::WriteOnly)) { output.write(pack); output.commit(); }
+                }
+                if (activeProfile.live && record.id == activeProfile.accountId)
+                {
+                    if (!skinData.isEmpty()) liveSkinPath = accountDir + "/skin.png";
+                    if (!capeData.isEmpty()) liveCapePath = accountDir + "/cape.png";
+                }
+            }
         }
         QJsonArray profiles;
         for (const Profile& saved : mStore.Profiles())
