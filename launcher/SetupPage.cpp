@@ -111,9 +111,9 @@ SetupPage::SetupPage(QWidget* parent)
                               &mBase, StepKind::Base));
     localSteps->addWidget(MakeStep(2, "Update 688", "The extracted folder of the game's update, version 688.", &mUpdate,
                               StepKind::Update));
-    localSteps->addWidget(MakeStep(3, "TU80 update (optional)",
-                                   "Optional TU80 assets .zip archive to overlay onto the game content.", &mTu80,
-                                   StepKind::Tu80));
+    localSteps->addWidget(MakeStep(3, "TU80 update",
+                                   "The TU80 assets .zip archive (required for TU80 world generation and textures).",
+                                   &mTu80, StepKind::Tu80));
     steps->addWidget(mLocalFields);
     steps->addStretch(1);
     steps->addWidget(mProgress);
@@ -247,22 +247,22 @@ void SetupPage::Validate()
     const QString tu80Path = tu80Raw.startsWith("content://") ? tu80Raw : QDir::fromNativeSeparators(tu80Raw);
     if (tu80Path.isEmpty())
     {
-        mTu80.valid = true;
-        SetCheck(mTu80.check, "Optional. Select a TU80 .zip archive to install TU80 assets.", "StepHint");
+        mTu80.valid = false;
+        SetCheck(mTu80.check, "Choose the TU80 update .zip archive.", "StepHint");
     }
     else
     {
         QString error;
         mTu80.valid = AssetPreparer::CheckTu80Source(tu80Path, &error);
         if (mTu80.valid)
-            SetCheck(mTu80.check, "TU80 update archive ready to apply.", "StepGood");
+            SetCheck(mTu80.check, "TU80 update archive ready.", "StepGood");
         else
             SetCheck(mTu80.check, error, "StepBad");
     }
 
     const bool hasExistingAssets = QFileInfo(LauncherPaths::ContentCheckFile()).isFile();
     const bool fullImportReady = mBase.valid && mUpdate.valid && mTu80.valid;
-    const bool tu80OnlyReady = !fullImportReady && hasExistingAssets && !tu80Path.isEmpty() && mTu80.valid;
+    const bool tu80OnlyReady = !fullImportReady && hasExistingAssets && mTu80.valid;
     if (tu80OnlyReady)
         mImport->SetLabels("Apply TU80 update", "Extracts TU80 assets into the game");
     else
@@ -347,7 +347,18 @@ void SetupPage::Download()
         SetBusy(false);
         mProgress->setRange(0, 1000);
         Validate();
-        if (succeeded) Start();
+        if (succeeded)
+        {
+            if (mBase.valid && mUpdate.valid && mTu80.valid)
+                Start();
+            else
+            {
+                SetCheck(mProgressText,
+                         "Base game and Update 688 are ready. Now select the TU80 update .zip in step 3 and tap Import game files.",
+                         "StepHint");
+                QTimer::singleShot(0, this, [this] { mScroll->ensureWidgetVisible(mProgressText); });
+            }
+        }
         else
         {
             SetCheck(mProgressText, error == kCancelled ? "Download cancelled. You can resume it later." : error,
