@@ -20,6 +20,7 @@ def qtHostDir = resolvePropOrEnv('qtHostDir', 'QT_HOST_PATH', defaultQtHost)
 def androidOpenSslDir = resolvePropOrEnv('androidOpenSslDir', 'ANDROID_OPENSSL_DIR', '')
 def hasQtAndroid = file("${qtAndroidDir}/lib/cmake/Qt6/Qt6Config.cmake").isFile()
 def configuredNdkVersion = resolvePropOrEnv('ndkVersion', 'ANDROID_NDK_VERSION', '26.3.11579264')
+def configuredCmakeVersion = resolvePropOrEnv('cmakeVersion', 'ANDROID_CMAKE_VERSION', hasQtAndroid ? '3.31.6' : '3.22.1')
 
 if (hasQtAndroid) {
     logger.lifecycle("LCEReborn Android: Qt for Android detected at ${qtAndroidDir} — building Qt Launcher + Game APK")
@@ -75,7 +76,7 @@ android {
     externalNativeBuild {
         cmake {
             path file('../../CMakeLists.txt')
-            version '3.22.1'
+            version configuredCmakeVersion
         }
     }
 

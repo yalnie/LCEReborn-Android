@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: "27.2.12479018"
-      CMAKE_VERSION: "3.22.1"
+      CMAKE_VERSION: "3.31.6"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,6 +63,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon \
             -PndkVersion="${NDK_VERSION}" \
+            -PcmakeVersion="${CMAKE_VERSION}" \
             -PqtAndroidDir="${QT_ANDROID_DIR}" \
             -PqtHostDir="${QT_HOST_PATH}" \
             -PandroidOpenSslDir="${ANDROID_OPENSSL_DIR}"
