@@ -45,6 +45,7 @@ int main(int argc, char** argv)
         }
     }
 
+#if !defined(Q_OS_ANDROID)
     const QString serverName = "lcereborn-live-" + QString::fromLatin1(QCryptographicHash::hash(
         LauncherPaths::DataDir().toUtf8(), QCryptographicHash::Sha256).toHex().left(24));
     QLockFile instanceLock(LauncherPaths::DataDir() + "/launcher-instance.lock");
@@ -73,6 +74,7 @@ int main(int argc, char** argv)
         QMessageBox::warning(nullptr, "LCE Live", "Could not start the launcher's local join-link listener.");
         return 1;
     }
+#endif
 
     ProfileStore store(LauncherPaths::ProfilesFile());
     if (!store.Load(&error))
@@ -85,6 +87,7 @@ int main(int argc, char** argv)
         QMessageBox::warning(nullptr, "LCEReborn Launcher", error);
 
     MainWindow window(store);
+#if !defined(Q_OS_ANDROID)
     QObject::connect(&server, &QLocalServer::newConnection, &window, [&] {
         while (QLocalSocket* socket = server.nextPendingConnection())
         {
@@ -110,6 +113,9 @@ int main(int argc, char** argv)
         }
     });
     window.show();
+#else
+    window.showMaximized();
+#endif
     if (!joinLink.isEmpty()) QTimer::singleShot(0, &window, [&window, joinLink] {
         window.JoinLiveWorld(LiveJoin::OwnerIdFromUrl(joinLink));
     });

@@ -1,3 +1,8 @@
+#if defined(__ANDROID__)
+#define LCE_GLSL_VER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define LCE_GLSL_VER "#version 330 core\n"
+#endif
 #include "platform/pc/PcKeyboardOverlay.hpp"
 
 #include <SDL3/SDL.h>
@@ -27,8 +32,7 @@ const float kReferenceHeight = 720.0f;
 const float kTextHeight = 22.0f;
 const unsigned long long kCaretPeriod = 1000000000ull;
 
-const char* const kVertexSource = R"(#version 330 core
-layout(location = 0) in vec2 aPosition;
+const char* const kVertexSource = LCE_GLSL_VER R"(layout(location = 0) in vec2 aPosition;
 layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec4 aColour;
 uniform vec2 uScreen;
@@ -43,8 +47,7 @@ void main()
 }
 )";
 
-const char* const kFragmentSource = R"(#version 330 core
-in vec2 vTexCoord;
+const char* const kFragmentSource = LCE_GLSL_VER R"(in vec2 vTexCoord;
 in vec4 vColour;
 uniform sampler2D uGlyphs;
 out vec4 oColour;

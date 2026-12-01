@@ -3,19 +3,36 @@
 
 file(READ "${CMAKE_SOURCE_DIR}/tools/build/qt.json" LCE_QT_PINS)
 string(JSON LCE_QT_VERSION GET "${LCE_QT_PINS}" version)
-if(WIN32)
-  set(LCE_QT_HOST windows)
-elseif(APPLE)
-  set(LCE_QT_HOST darwin)
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-  set(LCE_QT_HOST linux_arm64)
+if(ANDROID)
+  set(LCE_QT_ANDROID_PREFIX "" CACHE PATH "Path to Qt 6 for Android (e.g. build/qt/6.12.0/android_arm64_v8a)")
+  if(LCE_QT_ANDROID_PREFIX)
+    list(PREPEND CMAKE_PREFIX_PATH "${LCE_QT_ANDROID_PREFIX}")
+  endif()
+  if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(LCE_QT_ANDROID_FOLDER "android_arm64_v8a")
+  elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+    set(LCE_QT_ANDROID_FOLDER "android_armv7")
+  elseif(ANDROID_ABI STREQUAL "x86_64")
+    set(LCE_QT_ANDROID_FOLDER "android_x86_64")
+  else()
+    set(LCE_QT_ANDROID_FOLDER "android_${ANDROID_ABI}")
+  endif()
+  list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/build/qt/${LCE_QT_VERSION}/${LCE_QT_ANDROID_FOLDER}")
+  find_package(Qt6 QUIET COMPONENTS Widgets Network)
 else()
-  set(LCE_QT_HOST linux)
+  if(WIN32)
+    set(LCE_QT_HOST windows)
+  elseif(APPLE)
+    set(LCE_QT_HOST darwin)
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    set(LCE_QT_HOST linux_arm64)
+  else()
+    set(LCE_QT_HOST linux)
+  endif()
+  string(JSON LCE_QT_FOLDER GET "${LCE_QT_PINS}" hosts ${LCE_QT_HOST} folder)
+  list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/build/qt/${LCE_QT_VERSION}/${LCE_QT_FOLDER}")
+  find_package(Qt6 ${LCE_QT_VERSION} QUIET COMPONENTS Widgets Network)
 endif()
-string(JSON LCE_QT_FOLDER GET "${LCE_QT_PINS}" hosts ${LCE_QT_HOST} folder)
-list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/build/qt/${LCE_QT_VERSION}/${LCE_QT_FOLDER}")
-
-find_package(Qt6 ${LCE_QT_VERSION} QUIET COMPONENTS Widgets Network)
 if(NOT Qt6_FOUND)
   message(FATAL_ERROR "Qt ${LCE_QT_VERSION} was not found for the launcher. Run:\n"
                       "  python tools/build/qt.py\n"
@@ -122,9 +139,11 @@ set_target_properties(LCERebornLauncher PROPERTIES
   CXX_STANDARD 17
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
-add_custom_command(TARGET LCERebornLauncher POST_BUILD
-  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/live" "$<TARGET_FILE_DIR:LCERebornLauncher>/live"
-  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/resources/pc" "$<TARGET_FILE_DIR:LCERebornLauncher>/resources")
+if(NOT ANDROID)
+  add_custom_command(TARGET LCERebornLauncher POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/live" "$<TARGET_FILE_DIR:LCERebornLauncher>/live"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/resources/pc" "$<TARGET_FILE_DIR:LCERebornLauncher>/resources")
+endif()
 
 if(WIN32)
   add_executable(LCERebornUpdateHelper WIN32 UpdateHelper.cpp)
@@ -144,7 +163,7 @@ if(WIN32)
   add_custom_command(TARGET LCERebornLauncher POST_BUILD
     COMMAND "${LCE_QT_BIN}/windeployqt.exe" --no-translations --no-compiler-runtime --no-system-d3d-compiler
             --no-system-dxc-compiler --no-opengl-sw --no-quick-import --verbose 0 "$<TARGET_FILE:LCERebornLauncher>")
-elseif(NOT APPLE)
+elseif(NOT APPLE AND NOT ANDROID)
   # The Linux package keeps Qt's libraries in lib/ beside the launcher (tools/package_pc.py).
   set_target_properties(LCERebornLauncher PROPERTIES BUILD_RPATH "\$ORIGIN/lib")
 endif()

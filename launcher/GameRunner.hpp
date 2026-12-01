@@ -21,10 +21,17 @@ public:
 
     bool Start(const Profile& profile, QString* error, const QString& liveDirectory = QString(),
                const QString& liveUserId = QString(), const QString& liveSkinPath = QString(),
-               const QString& liveCapePath = QString());
+               const QString& liveCapePath = QString(), const QString& liveToken = QString());
     bool StartDetached(const Profile& profile, QString* error);
+#if defined(Q_OS_ANDROID)
+    bool IsRunning() const { return mAndroidRunning; }
+#else
     bool IsRunning() const { return mProcess.state() != QProcess::NotRunning; }
+#endif
     void Stop();
+#if defined(Q_OS_ANDROID)
+    void OnAndroidGameFinished(int exitCode, bool crashed);
+#endif
 
 signals:
     void Output(const QVector<LogEntry>& entries);
@@ -33,6 +40,9 @@ signals:
 
 private:
     bool Prepare(const Profile& profile, QString* error);
+#if defined(Q_OS_ANDROID)
+    bool mAndroidRunning = false;
+#endif
 
     QProcess mProcess;
     LogParser mOutput;

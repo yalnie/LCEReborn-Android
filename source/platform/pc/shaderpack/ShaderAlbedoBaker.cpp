@@ -1,3 +1,8 @@
+#if defined(__ANDROID__)
+#define LCE_SP_GLSL_VER "#version 320 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define LCE_SP_GLSL_VER "#version 330 core\n"
+#endif
 #include "platform/pc/shaderpack/ShaderAlbedoBaker.hpp"
 
 #include <cstdio>
@@ -48,8 +53,7 @@ bool SameMaterial(const ShaderAlbedoRequest& left, const ShaderAlbedoRequest& ri
            && std::memcmp(left.mask, right.mask, sizeof(left.mask)) == 0;
 }
 
-const char* const kVertexSource = R"(#version 330 core
-out vec2 vUv;
+const char* const kVertexSource = LCE_SP_GLSL_VER R"(out vec2 vUv;
 void main()
 {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
@@ -58,8 +62,7 @@ void main()
 }
 )";
 
-const char* const kFragmentSource = R"(#version 330 core
-in vec2 vUv;
+const char* const kFragmentSource = LCE_SP_GLSL_VER R"(in vec2 vUv;
 layout(location = 0) out vec4 oColour;
 uniform sampler2D uLayer0;
 uniform sampler2D uLayer1;

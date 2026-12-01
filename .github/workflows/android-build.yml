@@ -1,0 +1,74 @@
+name: Android Build (Qt Launcher + Game)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: "27.2.12479018"
+      CMAKE_VERSION: "3.22.1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Android SDK components (NDK + CMake)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Install Qt 6 (Host + Android arm64-v8a)
+        run: |
+          python3 tools/build/qt.py
+          QT_VER=$(python3 -c 'import json; print(json.load(open("tools/build/qt.json"))["version"])')
+          echo "QT_VER=${QT_VER}" >> "$GITHUB_ENV"
+          ./build/qt/venv/bin/python -m aqt install-qt linux android "${QT_VER}" android_arm64_v8a \
+            --outputdir build/qt --archives qtbase
+          echo "QT_HOST_PATH=${PWD}/build/qt/${QT_VER}/gcc_64" >> "$GITHUB_ENV"
+          echo "QT_ANDROID_DIR=${PWD}/build/qt/${QT_VER}/android_arm64_v8a" >> "$GITHUB_ENV"
+
+      - name: Fetch Android OpenSSL 3 libraries
+        run: |
+          git clone --depth 1 https://github.com/KDAB/android_openssl.git build/android_openssl
+          echo "ANDROID_OPENSSL_DIR=${PWD}/build/android_openssl" >> "$GITHUB_ENV"
+
+      - name: Prepare third-party C++ dependencies
+        run: |
+          python3 tools/build/deps.py build/deps
+          python3 tools/build/layout.py build/deps build/third_party
+
+      - name: Build Android APK with Qt Launcher
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon \
+            -PndkVersion="${NDK_VERSION}" \
+            -PqtAndroidDir="${QT_ANDROID_DIR}" \
+            -PqtHostDir="${QT_HOST_PATH}" \
+            -PandroidOpenSslDir="${ANDROID_OPENSSL_DIR}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCEReborn-Android-QtLauncher-debug
+          path: android/app/build/outputs/apk/debug/*.apk

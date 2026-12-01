@@ -1,4 +1,8 @@
 #include <SDL3/SDL.h>
+#if defined(__ANDROID__)
+#include <SDL3/SDL_main.h>
+#undef main
+#endif
 
 #include <cstdio>
 #include <string>
@@ -66,7 +70,12 @@ void ShutdownAndExit();
 
 static const Logger sLog("Main");
 
+#if defined(__ANDROID__)
+#undef main
+extern "C" int SDL_main(int argc, char** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
 #if LCE_PLATFORM_SWITCH
     if (!SwitchEnterGameDirectory())

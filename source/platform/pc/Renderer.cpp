@@ -660,6 +660,7 @@ public:
         GLuint mBuffer;
         size_t mSize;
         size_t mOffset;
+        unsigned char* mMapped;
 
         void Create(GLenum target, size_t size);
         void Destroy();
@@ -835,13 +836,41 @@ enum ColourMaskMode
 };
 }
 
+#if defined(__ANDROID__)
+typedef void(LCE_GL_APIENTRY* BufferStorageEXTFunction)(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
+static const GLbitfield kMapPersistentBit = 0x0040;
+static const GLbitfield kMapCoherentBit = 0x0080;
+#endif
+
 void Renderer::Device::StreamBuffer::Create(GLenum target, size_t size)
 {
     mTarget = target;
     mSize = size;
     mOffset = 0;
+    mMapped = NULL;
     Gl::GenBuffers(1, &mBuffer);
     Gl::BindBuffer(target, mBuffer);
+#if defined(__ANDROID__)
+    BufferStorageEXTFunction bufferStorage =
+        reinterpret_cast<BufferStorageEXTFunction>(PcWindowGetProcAddress("glBufferStorageEXT"));
+    if (bufferStorage != NULL)
+    {
+        size_t ringSize = size * 3;
+        GLbitfield flags = Gl::MAP_WRITE_BIT | kMapPersistentBit | kMapCoherentBit;
+        bufferStorage(target, (GLsizeiptr)ringSize, NULL, flags);
+        void* ptr = Gl::MapBufferRange(target, 0, (GLsizeiptr)ringSize, flags);
+        if (ptr != NULL)
+        {
+            mSize = ringSize;
+            mMapped = static_cast<unsigned char*>(ptr);
+            return;
+        }
+        // Fallback if persistent mapping failed on this GPU/driver
+        Gl::DeleteBuffers(1, &mBuffer);
+        Gl::GenBuffers(1, &mBuffer);
+        Gl::BindBuffer(target, mBuffer);
+    }
+#endif
     Gl::BufferData(target, (GLsizeiptr)size, NULL, Gl::STREAM_DRAW);
 }
 
@@ -849,6 +878,12 @@ void Renderer::Device::StreamBuffer::Destroy()
 {
     if (mBuffer != 0)
     {
+        if (mMapped != NULL)
+        {
+            Gl::BindBuffer(mTarget, mBuffer);
+            Gl::UnmapBuffer(mTarget);
+            mMapped = NULL;
+        }
         Gl::DeleteBuffers(1, &mBuffer);
         mBuffer = 0;
     }
@@ -861,6 +896,12 @@ bool Renderer::Device::StreamBuffer::Reserve(size_t size)
         return false;
     }
 
+    if (mMapped != NULL)
+    {
+        mOffset = 0;
+        return true;
+    }
+
     Gl::BindBuffer(mTarget, mBuffer);
     Gl::BufferData(mTarget, (GLsizeiptr)mSize, NULL, Gl::STREAM_DRAW);
     mOffset = 0;
@@ -871,6 +912,15 @@ size_t Renderer::Device::StreamBuffer::Write(const void* data, size_t size, size
 {
     size_t offset = (mOffset + alignment - 1) / alignment * alignment;
 
+    if (mMapped != NULL)
+    {
+        if (offset + size > mSize)
+            offset = 0;
+        memcpy(mMapped + offset, data, size);
+        mOffset = offset + size;
+        return offset;
+    }
+
     if (offset + size > mSize)
     {
         Gl::BindBuffer(mTarget, mBuffer);
@@ -879,9 +929,14 @@ size_t Renderer::Device::StreamBuffer::Write(const void* data, size_t size, size
     }
 
     Gl::BindBuffer(mTarget, mBuffer);
+#if defined(__ANDROID__)
+    void* destination = Gl::MapBufferRange(mTarget, (GLintptr)offset, (GLsizeiptr)size,
+                                           Gl::MAP_WRITE_BIT | Gl::MAP_UNSYNCHRONIZED_BIT);
+#else
     void* destination = Gl::MapBufferRange(mTarget, (GLintptr)offset, (GLsizeiptr)size,
                                            Gl::MAP_WRITE_BIT | Gl::MAP_INVALIDATE_RANGE_BIT
                                                | Gl::MAP_UNSYNCHRONIZED_BIT);
+#endif
     if (destination != NULL)
     {
         memcpy(destination, data, size);

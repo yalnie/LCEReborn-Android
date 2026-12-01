@@ -14,6 +14,11 @@ public:
     ~GameDownload() override;
     void Start();
     void Cancel();
+#if defined(Q_OS_ANDROID)
+    void OnAndroidProgress(const QString& text, qint64 done, qint64 total);
+    void OnAndroidReady(const QString& key, const QString& path);
+    void OnAndroidFinished(bool succeeded, const QString& error);
+#endif
 
 signals:
     void Progress(const QString& text, qint64 done, qint64 total);

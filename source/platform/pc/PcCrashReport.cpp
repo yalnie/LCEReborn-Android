@@ -17,7 +17,9 @@
 #include <dbghelp.h>
 #include <tlhelp32.h>
 #else
+#if !defined(__ANDROID__)
 #include <execinfo.h>
+#endif
 #include <pthread.h>
 #include <signal.h>
 #include <cstring>
@@ -345,6 +347,10 @@ std::string WriteReport(const char* reason)
     const bool dumped = WriteMinidump(folder / "minidump.dmp", exception);
     if (!dumped)
         report += "\nminidump.dmp could not be written.\n";
+#elif defined(__ANDROID__)
+    report += "(stack trace unavailable on Android)\n";
+    report += "\n-- Threads --\n";
+    AppendThreads(report, failingThread);
 #else
     void* addresses[kMaxFrames];
     const int captured = backtrace(addresses, kMaxFrames);

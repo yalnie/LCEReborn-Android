@@ -1,11 +1,17 @@
+#if defined(__ANDROID__)
+#define LCE_GLSL_VER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#define LCE_GLSL_FRAG_VER "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define LCE_GLSL_VER "#version 330 core\n"
+#define LCE_GLSL_FRAG_VER "#version 330 core\n"
+#endif
 #include "platform/pc/RenderShaders.hpp"
 
 #include <stdio.h>
 
 namespace
 {
-const char* const kVertexHeader = R"(#version 330 core
-layout(std140) uniform VertexConstants
+const char* const kVertexHeader = LCE_GLSL_VER R"(layout(std140) uniform VertexConstants
 {
     vec4 uVC[VC_COUNT];
 };
@@ -255,8 +261,7 @@ void main()
 }
 )";
 
-const char* const kScreenQuadVertex = R"(#version 330 core
-uniform vec4 uQuad;
+const char* const kScreenQuadVertex = LCE_GLSL_VER R"(uniform vec4 uQuad;
 uniform float uFlipY;
 out vec4 vColour;
 out vec4 vTexCoord;
@@ -271,8 +276,7 @@ void main()
 }
 )";
 
-const char* const kClearVertex = R"(#version 330 core
-out vec4 vColour;
+const char* const kClearVertex = LCE_GLSL_VER R"(out vec4 vColour;
 out vec4 vTexCoord;
 void main()
 {
@@ -283,8 +287,7 @@ void main()
 }
 )";
 
-const char* const kPixelHeader = R"(#version 330 core
-layout(std140) uniform PixelConstants
+const char* const kPixelHeader = LCE_GLSL_FRAG_VER R"(layout(std140) uniform PixelConstants
 {
     vec4 uPC[32];
 };
@@ -486,8 +489,7 @@ void main()
 }
 )";
 
-const char* const kCopyPixel = R"(#version 330 core
-in vec4 vTexCoord;
+const char* const kCopyPixel = LCE_GLSL_FRAG_VER R"(in vec4 vTexCoord;
 layout(location = 0) out vec4 oColour;
 uniform sampler2D uTexture0;
 void main()
@@ -496,8 +498,7 @@ void main()
 }
 )";
 
-const char* const kGammaPixel = R"(#version 330 core
-in vec4 vTexCoord;
+const char* const kGammaPixel = LCE_GLSL_FRAG_VER R"(in vec4 vTexCoord;
 layout(location = 0) out vec4 oColour;
 uniform sampler2D uTexture0;
 uniform float uGamma;
@@ -512,8 +513,7 @@ void main()
 }
 )";
 
-const char* const kAlphaResolvePixel = R"(#version 330 core
-in vec4 vTexCoord;
+const char* const kAlphaResolvePixel = LCE_GLSL_FRAG_VER R"(in vec4 vTexCoord;
 layout(location = 0) out vec4 oColour;
 uniform sampler2D uTexture0;
 uniform sampler2D uTexture1;
@@ -525,8 +525,7 @@ void main()
 }
 )";
 
-const char* const kAlphaAccumulatePixel = R"(#version 330 core
-layout(location = 0) out vec4 oColour;
+const char* const kAlphaAccumulatePixel = LCE_GLSL_FRAG_VER R"(layout(location = 0) out vec4 oColour;
 layout(location = 1) out vec4 oReveal;
 layout(location = 2) out vec4 oWeight;
 void main()

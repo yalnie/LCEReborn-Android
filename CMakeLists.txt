@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.22)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -239,6 +239,10 @@ target_include_directories(lce_platform PRIVATE "${CMAKE_BINARY_DIR}/generated")
 if(MSVC)
   # Boost 1.53 still uses std::auto_ptr and std::unary_function, which C++17 removes.
   target_compile_definitions(lce_platform PRIVATE _HAS_AUTO_PTR_ETC=1)
+elseif(ANDROID)
+  target_compile_definitions(lce_platform PRIVATE
+    _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION=1
+    _LIBCPP_ENABLE_CXX17_REMOVED_AUTO_PTR=1)
 endif()
 
 # Audio: the game's sound bank and Bink Audio, played through SDL.
@@ -267,8 +271,14 @@ if(MSVC)
 endif()
 
 function(lce_add_program target main)
-  add_executable(${target} "${LCE_SOURCE}/platform/pc/${main}" $<TARGET_OBJECTS:lce_game>
-                 $<TARGET_OBJECTS:lce_platform> $<TARGET_OBJECTS:lce_audio>)
+  if(ANDROID)
+    add_library(${target} SHARED "${LCE_SOURCE}/platform/pc/${main}" $<TARGET_OBJECTS:lce_game>
+                $<TARGET_OBJECTS:lce_platform> $<TARGET_OBJECTS:lce_audio>)
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME "main")
+  else()
+    add_executable(${target} "${LCE_SOURCE}/platform/pc/${main}" $<TARGET_OBJECTS:lce_game>
+                   $<TARGET_OBJECTS:lce_platform> $<TARGET_OBJECTS:lce_audio>)
+  endif()
   target_link_libraries(${target} PRIVATE lce_common lce_png lce_zlib SDL3::SDL3-static opus lce_rnnoise)
   if(NINTENDO_SWITCH)
     target_link_libraries(${target} PRIVATE lce_switch_bearssl "${switch_curl}" "${switch_curl_zlib}")
@@ -279,6 +289,11 @@ function(lce_add_program target main)
     target_link_libraries(${target} PRIVATE shell32 ws2_32 dbghelp)
     # The executable's icon (tools/pcart/make_icon.py).
     target_sources(${target} PRIVATE "${CMAKE_BINARY_DIR}/LCEReborn.rc")
+  elseif(ANDROID)
+    target_link_libraries(${target} PRIVATE log android ${CMAKE_DL_LIBS})
+    target_compile_definitions(${target} PRIVATE
+      _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION=1
+      _LIBCPP_ENABLE_CXX17_REMOVED_AUTO_PTR=1)
   elseif(NOT NINTENDO_SWITCH)
     find_package(Threads REQUIRED)
     target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -314,18 +329,24 @@ if(NINTENDO_SWITCH)
   return()
 endif()
 
-lce_add_program(LCERebornServer ServerMain.cpp)
-# The PC interface art (tools/pcart) is read from resources/ in the working folder unless --resource-dir is given.
-add_custom_command(TARGET LCEReborn POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/pc"
-          "$<TARGET_FILE_DIR:LCEReborn>/resources")
-if(EXISTS "${CMAKE_SOURCE_DIR}/packs")
+if(NOT ANDROID)
+  lce_add_program(LCERebornServer ServerMain.cpp)
+  # The PC interface art (tools/pcart) is read from resources/ in the working folder unless --resource-dir is given.
   add_custom_command(TARGET LCEReborn POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/packs"
-            "$<TARGET_FILE_DIR:LCEReborn>/packs")
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/resources/pc"
+            "$<TARGET_FILE_DIR:LCEReborn>/resources")
+  if(EXISTS "${CMAKE_SOURCE_DIR}/packs")
+    add_custom_command(TARGET LCEReborn POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/packs"
+              "$<TARGET_FILE_DIR:LCEReborn>/packs")
+  endif()
 endif()
 
-option(LCE_BUILD_LAUNCHER "Build the Qt launcher (needs python tools/build/qt.py first)" ON)
+if(ANDROID)
+  option(LCE_BUILD_LAUNCHER "Build the Qt launcher (needs Qt for Android)" OFF)
+else()
+  option(LCE_BUILD_LAUNCHER "Build the Qt launcher (needs python tools/build/qt.py first)" ON)
+endif()
 if(LCE_BUILD_LAUNCHER)
   add_subdirectory(launcher)
 endif()

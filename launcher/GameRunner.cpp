@@ -4,8 +4,50 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcessEnvironment>
+#if defined(Q_OS_ANDROID)
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QMetaObject>
+#include <QPointer>
+#include <jni.h>
+#endif
 
 #include "LauncherPaths.hpp"
+
+#if defined(Q_OS_ANDROID)
+namespace
+{
+QPointer<GameRunner> gActiveAndroidRunner;
+
+jobjectArray ToJavaStringArray(QJniEnvironment& env, const QStringList& values)
+{
+    jclass stringClass = env.findClass("java/lang/String");
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(values.size()), stringClass, nullptr);
+    for (int i = 0; i < values.size(); ++i)
+    {
+        jstring item = env->NewStringUTF(values[i].toUtf8().constData());
+        env->SetObjectArrayElement(array, i, item);
+        env->DeleteLocalRef(item);
+    }
+    return array;
+}
+}
+
+extern "C" JNIEXPORT void JNICALL Java_xyz_lcereborn_client_QtLauncherActivity_nativeOnGameFinished(
+    JNIEnv*, jclass, jint exitCode, jboolean crashed)
+{
+    QPointer<GameRunner> runner = gActiveAndroidRunner;
+    if (!runner)
+        return;
+    QMetaObject::invokeMethod(
+        runner.data(),
+        [runner, exitCode, crashed] {
+            if (runner)
+                runner->OnAndroidGameFinished(static_cast<int>(exitCode), crashed != JNI_FALSE);
+        },
+        Qt::QueuedConnection);
+}
+#endif
 
 GameRunner::GameRunner(QObject* parent) : QObject(parent), mOutput(LogLevel::Info), mErrors(LogLevel::Warn)
 {
@@ -30,9 +72,11 @@ GameRunner::~GameRunner()
 
 QString GameRunner::CheckGameReady()
 {
+#if !defined(Q_OS_ANDROID)
     if (!QFileInfo(LauncherPaths::GameExecutable()).isFile())
         return QString("The game executable is missing: %1")
             .arg(QDir::toNativeSeparators(LauncherPaths::GameExecutable()));
+#endif
     if (!QFileInfo(LauncherPaths::ContentCheckFile()).isFile())
         return QString("The game files aren't imported yet.");
     if (!QFileInfo(LauncherPaths::ResourcesDir() + "/ui").isDir())
@@ -79,12 +123,56 @@ bool GameRunner::Prepare(const Profile& profile, QString* error)
 }
 
 bool GameRunner::Start(const Profile& profile, QString* error, const QString& liveDirectory,
-                       const QString& liveUserId, const QString& liveSkinPath, const QString& liveCapePath)
+                       const QString& liveUserId, const QString& liveSkinPath, const QString& liveCapePath,
+                       const QString& liveToken)
 {
     if (!Prepare(profile, error))
         return false;
     mOutput = LogParser(LogLevel::Info);
     mErrors = LogParser(LogLevel::Warn);
+    QStringList arguments = Arguments(profile);
+    if (!liveDirectory.isEmpty()) {
+        const int index = arguments.indexOf("--profiles");
+        if (index >= 0) arguments[index + 1] = liveDirectory + "/profiles.json";
+    }
+#if defined(Q_OS_ANDROID)
+    QStringList envKeys;
+    QStringList envValues;
+    envKeys << "LCE_PROFILE_ID";
+    envValues << profile.id;
+    if (!liveDirectory.isEmpty()) { envKeys << "LCE_LIVE_DIR"; envValues << liveDirectory; }
+    if (!liveUserId.isEmpty()) { envKeys << "LCE_LIVE_USER_ID"; envValues << liveUserId; }
+    if (!liveSkinPath.isEmpty()) { envKeys << "LCE_LIVE_SKIN_PATH"; envValues << liveSkinPath; }
+    if (!liveCapePath.isEmpty()) { envKeys << "LCE_LIVE_CAPE_PATH"; envValues << liveCapePath; }
+
+    QJniEnvironment env;
+    jobjectArray jArgs = ToJavaStringArray(env, arguments);
+    jobjectArray jKeys = ToJavaStringArray(env, envKeys);
+    jobjectArray jValues = ToJavaStringArray(env, envValues);
+    QJniObject jToken = QJniObject::fromString(liveToken);
+
+    gActiveAndroidRunner = this;
+    const jboolean started = QJniObject::callStaticMethod<jboolean>(
+        "xyz/lcereborn/client/QtLauncherActivity",
+        "launchGame",
+        "([Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Z",
+        jArgs, jKeys, jValues, jToken.object<jstring>());
+
+    env->DeleteLocalRef(jArgs);
+    env->DeleteLocalRef(jKeys);
+    env->DeleteLocalRef(jValues);
+
+    if (started == JNI_FALSE)
+    {
+        gActiveAndroidRunner.clear();
+        *error = "The Android game activity could not be started.";
+        return false;
+    }
+    mAndroidRunning = true;
+    emit Started();
+    return true;
+#else
+    Q_UNUSED(liveToken);
     QString executable = LauncherPaths::GameExecutable();
     // Keep the same executable/firewall identity for LAN and Live launches.
     if (!QFileInfo(executable).isFile())
@@ -93,11 +181,6 @@ bool GameRunner::Start(const Profile& profile, QString* error, const QString& li
         return false;
     }
     mProcess.setProgram(executable);
-    QStringList arguments = Arguments(profile);
-    if (!liveDirectory.isEmpty()) {
-        const int index = arguments.indexOf("--profiles");
-        if (index >= 0) arguments[index + 1] = liveDirectory + "/profiles.json";
-    }
     mProcess.setArguments(arguments);
     mProcess.setWorkingDirectory(ProfileStore::GameDirFor(profile));
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -118,10 +201,14 @@ bool GameRunner::Start(const Profile& profile, QString* error, const QString& li
         return false;
     }
     return true;
+#endif
 }
 
 bool GameRunner::StartDetached(const Profile& profile, QString* error)
 {
+#if defined(Q_OS_ANDROID)
+    return Start(profile, error);
+#else
     if (!Prepare(profile, error))
         return false;
     QProcess process;
@@ -139,10 +226,17 @@ bool GameRunner::StartDetached(const Profile& profile, QString* error)
         return false;
     }
     return true;
+#endif
 }
 
 void GameRunner::Stop()
 {
+#if defined(Q_OS_ANDROID)
+    if (!mAndroidRunning)
+        return;
+    QJniObject::callStaticMethod<void>("xyz/lcereborn/client/QtLauncherActivity", "stopGame", "()V");
+    mAndroidRunning = false;
+#else
     if (!IsRunning())
         return;
     mProcess.terminate();
@@ -151,4 +245,13 @@ void GameRunner::Stop()
         mProcess.kill();
         mProcess.waitForFinished(3000);
     }
+#endif
 }
+
+#if defined(Q_OS_ANDROID)
+void GameRunner::OnAndroidGameFinished(int exitCode, bool crashed)
+{
+    mAndroidRunning = false;
+    emit Finished(exitCode, crashed);
+}
+#endif

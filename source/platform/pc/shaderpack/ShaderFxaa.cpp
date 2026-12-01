@@ -1,3 +1,8 @@
+#if defined(__ANDROID__)
+#define LCE_SP_GLSL_VER "#version 320 es\nprecision highp float;\nprecision highp int;\n"
+#else
+#define LCE_SP_GLSL_VER "#version 330 core\n"
+#endif
 #include "platform/pc/shaderpack/ShaderFxaa.hpp"
 
 #include "platform/pc/Log.hpp"
@@ -6,16 +11,14 @@ static const Logger sLog("Shaders");
 
 namespace
 {
-const char* const kVertexSource = R"(#version 330 core
-void main()
+const char* const kVertexSource = LCE_SP_GLSL_VER R"(void main()
 {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 )";
 
-const char* const kFragmentSource = R"(#version 330 core
-layout(location = 0) out vec4 oColour;
+const char* const kFragmentSource = LCE_SP_GLSL_VER R"(layout(location = 0) out vec4 oColour;
 uniform sampler2D uSource;
 uniform vec2 uInverseSize;
 uniform bool uLongSearch;

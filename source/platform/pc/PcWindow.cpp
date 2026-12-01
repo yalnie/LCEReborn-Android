@@ -133,8 +133,12 @@ bool PcWindowCreate(int width, int height)
         return false;
     }
 
+#if defined(__ANDROID__)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -159,6 +163,8 @@ bool PcWindowCreate(int width, int height)
 #if LCE_PLATFORM_SWITCH
     SwitchLogStartupStage("Creating the OpenGL context");
     static const int kVersions[][2] = {{4, 3}, {3, 3}};
+#elif defined(__ANDROID__)
+    static const int kVersions[][2] = {{3, 2}, {3, 1}, {3, 0}};
 #else
     static const int kVersions[][2] = {{4, 6}, {4, 5}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3}};
 #endif

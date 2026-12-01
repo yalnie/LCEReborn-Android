@@ -1,0 +1,224 @@
+plugins {
+    id 'com.android.application'
+}
+
+def resolvePropOrEnv = { String propName, String envName, String fallback ->
+    if (project.hasProperty(propName) && project.property(propName)) {
+        return project.property(propName).toString()
+    }
+    def envVal = System.getenv(envName)
+    if (envVal != null && !envVal.isEmpty()) {
+        return envVal
+    }
+    return fallback
+}
+
+def defaultQtAndroid = file('../../build/qt/6.12.0/android_arm64_v8a').absolutePath
+def defaultQtHost = file('../../build/qt/6.12.0/gcc_64').absolutePath
+def qtAndroidDir = resolvePropOrEnv('qtAndroidDir', 'QT_ANDROID_DIR', defaultQtAndroid)
+def qtHostDir = resolvePropOrEnv('qtHostDir', 'QT_HOST_PATH', defaultQtHost)
+def androidOpenSslDir = resolvePropOrEnv('androidOpenSslDir', 'ANDROID_OPENSSL_DIR', '')
+def hasQtAndroid = file("${qtAndroidDir}/lib/cmake/Qt6/Qt6Config.cmake").isFile()
+def configuredNdkVersion = resolvePropOrEnv('ndkVersion', 'ANDROID_NDK_VERSION', '26.3.11579264')
+
+if (hasQtAndroid) {
+    logger.lifecycle("LCEReborn Android: Qt for Android detected at ${qtAndroidDir} — building Qt Launcher + Game APK")
+} else {
+    logger.lifecycle("LCEReborn Android: Qt for Android not found at ${qtAndroidDir} — building fallback Java Launcher + Game APK")
+}
+
+android {
+    namespace = 'xyz.lcereborn.client'
+    compileSdk = 34
+    ndkVersion = configuredNdkVersion
+
+    defaultConfig {
+        applicationId = 'xyz.lcereborn.client'
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = '0.2.0-android'
+
+        ndk {
+            if (hasQtAndroid) {
+                abiFilters 'arm64-v8a'
+            } else {
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
+            }
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared'
+                if (hasQtAndroid) {
+                    arguments '-DLCE_BUILD_LAUNCHER=ON',
+                              "-DLCE_QT_ANDROID_PREFIX=${qtAndroidDir}",
+                              "-DQT_HOST_PATH=${qtHostDir}"
+                } else {
+                    arguments '-DLCE_BUILD_LAUNCHER=OFF'
+                }
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main {
+            if (hasQtAndroid) {
+                manifest.srcFile 'src/qt/AndroidManifest.xml'
+                java.srcDirs = ['src/main/java', 'src/main/sdl-java', 'src/qt/java']
+                res.srcDirs = ['src/main/res', "${buildDir}/generated/qt-res"]
+                jniLibs.srcDirs = ['src/main/jniLibs']
+            } else {
+                manifest.srcFile 'src/main/AndroidManifest.xml'
+                java.srcDirs = ['src/main/java', 'src/main/sdl-java']
+            }
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+
+dependencies {
+    if (hasQtAndroid) {
+        implementation fileTree(dir: "${qtAndroidDir}/jar", include: ['*.jar'])
+    }
+}
+
+tasks.register('prepareLceAssets', Copy) {
+    from('../../resources/pc') {
+        into 'resources'
+    }
+    from('../../resources/launcher/icon.png') {
+        into 'resources'
+        rename { 'launcher_icon.png' }
+    }
+    into 'src/main/assets'
+}
+
+if (hasQtAndroid) {
+    tasks.register('prepareQtAndroidLibs') {
+        doLast {
+            def abi = 'arm64-v8a'
+            def jniOut = file("src/main/jniLibs/${abi}")
+            jniOut.mkdirs()
+
+            def qtLibs = [
+                "libQt6Core_${abi}.so",
+                "libQt6Gui_${abi}.so",
+                "libQt6Widgets_${abi}.so",
+                "libQt6Network_${abi}.so"
+            ]
+            qtLibs.each { libName ->
+                def src = file("${qtAndroidDir}/lib/${libName}")
+                if (src.isFile()) {
+                    copy {
+                        from src
+                        into jniOut
+                    }
+                }
+            }
+
+            def pluginGroups = [
+                'platforms': "libplugins_platforms_qtforandroid_${abi}.so",
+                'styles': "libplugins_styles_qandroidstyle_${abi}.so",
+                'imageformats': "*.so",
+                'tls': "*.so",
+                'networkinformation': "*.so"
+            ]
+            def copiedPlugins = []
+            pluginGroups.each { group, pattern ->
+                def dir = file("${qtAndroidDir}/plugins/${group}")
+                if (dir.isDirectory()) {
+                    fileTree(dir: dir, include: pattern).each { pluginFile ->
+                        copy {
+                            from pluginFile
+                            into jniOut
+                        }
+                        copiedPlugins << pluginFile.name
+                    }
+                }
+            }
+
+            def bundledItems = []
+            if (androidOpenSslDir) {
+                ['libcrypto_3.so', 'libssl_3.so'].each { sslLib ->
+                    def candidate = file("${androidOpenSslDir}/${abi}/${sslLib}")
+                    if (!candidate.isFile()) {
+                        candidate = file("${androidOpenSslDir}/ssl_3/${abi}/${sslLib}")
+                    }
+                    if (candidate.isFile()) {
+                        copy {
+                            from candidate
+                            into jniOut
+                        }
+                        bundledItems << "${abi};${sslLib.replaceFirst('^lib', '').replaceFirst('\\.so$', '')}"
+                    }
+                }
+            }
+
+            def resDir = file("${buildDir}/generated/qt-res/values")
+            resDir.mkdirs()
+            def libsXml = file("${resDir}/libs.xml")
+            def localLibs = copiedPlugins.findAll { it.contains('qtforandroid') || it.contains('qandroid') || it.contains('qopenssl') }
+            if (localLibs.isEmpty()) {
+                localLibs = ["libplugins_platforms_qtforandroid_${abi}.so"]
+            }
+
+            def sb = new StringBuilder()
+            sb.append("<?xml version='1.0' encoding='utf-8'?>\n")
+            sb.append("<resources>\n")
+            sb.append("    <string name=\"bundle_local_qt_libs\">1</string>\n")
+            sb.append("    <string name=\"use_local_qt_libs\">1</string>\n")
+            sb.append("    <string name=\"system_libs_prefix\"></string>\n")
+            sb.append("    <array name=\"bundled_libs\">\n")
+            bundledItems.each { item ->
+                sb.append("        <item>${item}</item>\n")
+            }
+            sb.append("    </array>\n")
+            sb.append("    <array name=\"qt_libs\">\n")
+            sb.append("        <item>${abi};c++_shared</item>\n")
+            sb.append("        <item>${abi};Qt6Core_${abi}</item>\n")
+            sb.append("        <item>${abi};Qt6Gui_${abi}</item>\n")
+            sb.append("        <item>${abi};Qt6Widgets_${abi}</item>\n")
+            sb.append("        <item>${abi};Qt6Network_${abi}</item>\n")
+            sb.append("    </array>\n")
+            sb.append("    <array name=\"load_local_libs\">\n")
+            sb.append("        <item>${abi};${localLibs.join(':')}</item>\n")
+            sb.append("    </array>\n")
+            sb.append("    <string name=\"static_init_classes\"></string>\n")
+            sb.append("</resources>\n")
+            libsXml.text = sb.toString()
+        }
+    }
+
+    tasks.named('preBuild') {
+        dependsOn 'prepareQtAndroidLibs'
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'prepareLceAssets'
+}

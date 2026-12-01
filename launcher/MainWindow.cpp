@@ -1131,6 +1131,7 @@ void MainWindow::StartGame()
                                                  .arg(activeProfile.username, activeProfile.name));
     QString error;
     QString liveDirectory;
+    QString androidLiveToken;
     bool needsBridge = activeProfile.live;
     for (const auto& saved : mStore.Profiles()) {
         const auto* account = saved.live ? mStore.Accounts().Find(saved.accountId) : nullptr;
@@ -1138,6 +1139,45 @@ void MainWindow::StartGame()
     }
     if (needsBridge)
     {
+#if defined(Q_OS_ANDROID)
+        liveDirectory = LauncherPaths::DataDir() + "/live";
+        QDir().mkpath(liveDirectory);
+        mLiveDirectory = liveDirectory;
+        QFile::copy(QDir(LauncherPaths::ResourcesDir()).filePath("xbox-360-achievement-sound.mp3"),
+                    QDir(liveDirectory).filePath("xbox-360-achievement-sound.mp3"));
+        mGameAccountIds.clear();
+        mRevokedGameAccounts.clear();
+        for (const auto& record : mStore.Accounts().Records())
+        {
+            if (!record.ready)
+                continue;
+            mGameAccountIds.insert(record.id);
+            const QString uuid = LiveAccounts::PlayerUuid(record.id);
+            QDir().mkpath(liveDirectory + "/accounts/" + uuid);
+        }
+        QJsonArray profiles;
+        for (const Profile& saved : mStore.Profiles())
+        {
+            const auto* account = saved.live ? mStore.Accounts().Find(saved.accountId) : nullptr;
+            profiles.append(QJsonObject{{"id", saved.id}, {"name", saved.name},
+                {"username", account ? account->name : saved.username}, {"offlineUuid", saved.uuid},
+                {"uuid", account ? LiveAccounts::PlayerUuid(account->id) : saved.uuid},
+                {"mode", saved.live ? "live" : "offline"}, {"accountId", saved.accountId},
+                {"available", !saved.live || (account && account->ready)}});
+        }
+        QSaveFile manifest(liveDirectory + "/profiles.json");
+        if (!manifest.open(QIODevice::WriteOnly)
+            || manifest.write(QJsonDocument(QJsonObject{{"profiles", profiles}}).toJson()) < 0 || !manifest.commit())
+        {
+            QMessageBox::warning(this, "Profiles", "Could not prepare player profiles.");
+            return;
+        }
+        if (activeProfile.live)
+        {
+            if (const auto* account = mStore.Accounts().Find(activeProfile.accountId))
+                androidLiveToken = account->token;
+        }
+#else
         if (mLiveBridge && mLiveBridge->state() != QProcess::NotRunning)
         {
             QMessageBox::warning(this, "Live", "The previous Live session is still closing. Try again in a moment.");
@@ -1303,8 +1343,10 @@ void MainWindow::StartGame()
             });
         });
         inviteTimer->start();
+#endif
     }
     // An AppImage's files go away when the launcher exits, so there the launcher waits hidden for the game instead.
+#if !defined(Q_OS_ANDROID)
     if (profile->afterLaunch == AfterLaunch::Close && !LauncherPaths::RunsFromAppImage() && liveDirectory.isEmpty())
     {
         if (!mRunner->StartDetached(activeProfile, &error))
@@ -1316,9 +1358,11 @@ void MainWindow::StartGame()
         close();
         return;
     }
+#endif
     ShowPage(LogPage);
     if (!mRunner->Start(activeProfile, &error, liveDirectory,
-                        mLiveUserId > 0 ? QString::number(mLiveUserId) : QString(), liveSkinPath, liveCapePath))
+                        mLiveUserId > 0 ? QString::number(mLiveUserId) : QString(), liveSkinPath, liveCapePath,
+                        androidLiveToken))
     {
         if (mLiveBridge) mLiveBridge->closeWriteChannel();
         mLog->AddLauncherMessage(LogLevel::Error, error);
@@ -1331,6 +1375,7 @@ void MainWindow::OnGameStarted()
 {
     if (!mPendingLiveJoinOwner.isEmpty()) WaitForLiveJoin(mPendingLiveJoinOwner);
     RefreshStatus();
+#if !defined(Q_OS_ANDROID)
     const Profile* profile = mStore.Selected();
     if (profile != nullptr && (profile->afterLaunch == AfterLaunch::Hide || profile->afterLaunch == AfterLaunch::Close))
     {
@@ -1338,6 +1383,7 @@ void MainWindow::OnGameStarted()
         mCloseAfterGame = profile->afterLaunch == AfterLaunch::Close && !mTrayIcon;
         hide();
     }
+#endif
 }
 
 void MainWindow::OnGameFinished(int exitCode, bool crashed)
