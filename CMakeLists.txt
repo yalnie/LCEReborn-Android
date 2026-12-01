@@ -116,7 +116,7 @@ set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(OPUS_DISABLE_INTRINSICS ON CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(opus_release_urls https://github.com/xiph/opus/releases/download/v1.5.2/opus-1.5.2.tar.gz)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NINTENDO_SWITCH)
+if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID) AND NOT NINTENDO_SWITCH)
   list(PREPEND opus_release_urls https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz)
 endif()
 FetchContent_Declare(opus
