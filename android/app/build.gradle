@@ -54,7 +54,8 @@ android {
                 if (hasQtAndroid) {
                     arguments '-DLCE_BUILD_LAUNCHER=ON',
                               "-DLCE_QT_ANDROID_PREFIX=${qtAndroidDir}",
-                              "-DQT_HOST_PATH=${qtHostDir}"
+                              "-DQT_HOST_PATH=${qtHostDir}",
+                              "-DANDROID_SDK_ROOT=${android.sdkDirectory.absolutePath}"
                 } else {
                     arguments '-DLCE_BUILD_LAUNCHER=OFF'
                 }
