@@ -83,8 +83,16 @@ android {
         main {
             if (hasQtAndroid) {
                 manifest.srcFile 'src/qt/AndroidManifest.xml'
-                java.srcDirs = ['src/main/java', 'src/main/sdl-java', 'src/qt/java']
-                res.srcDirs = ['src/main/res', "${buildDir}/generated/qt-res"]
+                def qtJavaDirs = ['src/main/java', 'src/main/sdl-java', 'src/qt/java']
+                if (file("${qtAndroidDir}/src/android/java/src").isDirectory()) {
+                    qtJavaDirs << "${qtAndroidDir}/src/android/java/src"
+                }
+                java.srcDirs = qtJavaDirs
+                def qtResDirs = ['src/main/res', "${buildDir}/generated/qt-res"]
+                if (file("${qtAndroidDir}/src/android/java/res").isDirectory()) {
+                    qtResDirs << "${qtAndroidDir}/src/android/java/res"
+                }
+                res.srcDirs = qtResDirs
                 jniLibs.srcDirs = ['src/main/jniLibs']
             } else {
                 manifest.srcFile 'src/main/AndroidManifest.xml'
@@ -103,6 +111,7 @@ android {
 
 dependencies {
     if (hasQtAndroid) {
+        implementation 'androidx.core:core:1.13.1'
         implementation fileTree(dir: "${qtAndroidDir}/jar", include: ['*.jar'])
     }
 }
