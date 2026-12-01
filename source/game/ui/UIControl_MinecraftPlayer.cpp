@@ -1,4 +1,7 @@
 #include "game/ui/UIControl_MinecraftPlayer.hpp"
+#if LCE_PLATFORM_PC
+#include "platform/pc/PcWindow.hpp"
+#endif
 
 #include <cmath>
 
@@ -38,7 +41,21 @@ void UIControl_MinecraftPlayer::render(fuiRect* rect)
     GlStateManager::translatef(width * 0.5f, height - height / 9.0f, 50.0f);
     float aspect = mScreenWidth / mScreenHeight;
     float scale = width / aspect;
-    GlStateManager::scalef(-scale, scale, scale);
+    float aspectFix = 1.0f;
+#if LCE_PLATFORM_PC
+    {
+        int dw = 0, dh = 0;
+        PcWindowGetDrawableSize(&dw, &dh);
+        if (dw > 0 && dh > 0)
+        {
+            float displayAspect = static_cast<float>(dw) / static_cast<float>(dh);
+            aspectFix = (16.0f / 9.0f) / displayAspect;
+            if (aspectFix < 0.5f) aspectFix = 0.5f;
+            if (aspectFix > 2.0f) aspectFix = 2.0f;
+        }
+    }
+#endif
+    GlStateManager::scalef(-scale * aspectFix, scale, scale);
     GlStateManager::rotatef(180.0f, 0.0f, 0.0f, 1.0f);
 
     UIScene_AbstractContainerMenu* scene = static_cast<UIScene_AbstractContainerMenu*>(m_scene);

@@ -96,6 +96,7 @@ public class LCERebornActivity extends SDLActivity {
                 ? new java.io.File(new java.io.File(liveDir, "accounts"), liveAccountUuid)
                 : liveDir;
             accountDir.mkdirs();
+            P2PBridge.init(this);
             liveBridge = new LiveBridge(liveDir, accountDir, liveToken, liveUsername);
             liveBridge.start();
         }
@@ -128,9 +129,11 @@ public class LCERebornActivity extends SDLActivity {
             View.OnCapturedPointerListener captureListener = (view, event) ->
                 motionListener != null && motionListener.onGenericMotion(view, event);
             if (mLayout != null) {
+                mLayout.setDefaultFocusHighlightEnabled(false);
                 mLayout.setOnCapturedPointerListener(captureListener);
             }
             if (mSurface != null) {
+                mSurface.setDefaultFocusHighlightEnabled(false);
                 mSurface.setOnCapturedPointerListener(captureListener);
             }
         }

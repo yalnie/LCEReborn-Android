@@ -1549,7 +1549,8 @@ void Render(int pad, Gui& gui, Font& font, int width, int height, float pixelsPe
     height = static_cast<int>(static_cast<float>(height) / scale);
     const int left = width / 20;
     const int right = width - left;
-    const int fieldBottom = height - height / 9;
+    const int bottomMargin = height / 6 > 44 ? height / 6 : 44;
+    const int fieldBottom = height - bottomMargin;
     const int fieldTop = fieldBottom - kFieldHeight;
 
     GlStateManager::pushMatrix();

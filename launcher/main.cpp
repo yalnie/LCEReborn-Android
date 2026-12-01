@@ -8,6 +8,16 @@
 #include <QLockFile>
 #include <QTimer>
 #include <QThread>
+#if defined(Q_OS_ANDROID)
+#include <QAbstractScrollArea>
+#include <QEvent>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QScroller>
+#include <QScrollerProperties>
+#include <QSet>
+#include <QWidget>
+#endif
 
 #include "BuildVersion.hpp"
 #include "LauncherPaths.hpp"
@@ -15,6 +25,90 @@
 #include "MainWindow.hpp"
 #include "Profiles.hpp"
 #include "Theme.hpp"
+
+#if defined(Q_OS_ANDROID)
+namespace
+{
+class AndroidTouchScrollFilter : public QObject
+{
+public:
+    explicit AndroidTouchScrollFilter(QObject* parent = nullptr) : QObject(parent) {}
+
+    void AttachTo(QWidget* root)
+    {
+        if (!root) return;
+        for (auto* area : root->findChildren<QAbstractScrollArea*>())
+            EnableTouchScroll(area);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::ChildAdded || event->type() == QEvent::Show)
+        {
+            if (auto* area = qobject_cast<QAbstractScrollArea*>(watched))
+                EnableTouchScroll(area);
+            else if (auto* widget = qobject_cast<QWidget*>(watched))
+            {
+                if (auto* parentArea = qobject_cast<QAbstractScrollArea*>(widget->parent()))
+                    EnableTouchScroll(parentArea);
+            }
+        }
+        else if (event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchUpdate)
+        {
+            if (auto* label = qobject_cast<QLabel*>(watched))
+            {
+                if (label->textInteractionFlags() & Qt::TextSelectableByMouse)
+                {
+                    mSelectableLabels.insert(label);
+                    label->setTextInteractionFlags(label->textInteractionFlags() & ~Qt::TextSelectableByMouse);
+                }
+            }
+        }
+        else if (event->type() == QEvent::MouseButtonPress)
+        {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->source() == Qt::MouseEventNotSynthesized)
+            {
+                if (auto* label = qobject_cast<QLabel*>(watched))
+                {
+                    if (mSelectableLabels.contains(label))
+                        label->setTextInteractionFlags(label->textInteractionFlags() | Qt::TextSelectableByMouse);
+                }
+            }
+            else if (auto* label = qobject_cast<QLabel*>(watched))
+            {
+                if (label->textInteractionFlags() & Qt::TextSelectableByMouse)
+                {
+                    mSelectableLabels.insert(label);
+                    label->setTextInteractionFlags(label->textInteractionFlags() & ~Qt::TextSelectableByMouse);
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    void EnableTouchScroll(QAbstractScrollArea* area)
+    {
+        if (!area || !area->viewport() || mAttached.contains(area))
+            return;
+        mAttached.insert(area);
+        QWidget* vp = area->viewport();
+        vp->setAttribute(Qt::WA_AcceptTouchEvents, true);
+        QScroller::grabGesture(vp, QScroller::TouchGesture);
+        QScrollerProperties props = QScroller::scroller(vp)->scrollerProperties();
+        props.setScrollMetric(QScrollerProperties::DragStartDistance, 0.004);
+        props.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff);
+        props.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff);
+        QScroller::scroller(vp)->setScrollerProperties(props);
+    }
+
+    QSet<QAbstractScrollArea*> mAttached;
+    QSet<QLabel*> mSelectableLabels;
+};
+}
+#endif
 
 int main(int argc, char** argv)
 {
@@ -114,6 +208,9 @@ int main(int argc, char** argv)
     });
     window.show();
 #else
+    AndroidTouchScrollFilter touchScrollFilter(&application);
+    application.installEventFilter(&touchScrollFilter);
+    touchScrollFilter.AttachTo(&window);
     window.showFullScreen();
 #endif
     if (!joinLink.isEmpty()) QTimer::singleShot(0, &window, [&window, joinLink] {

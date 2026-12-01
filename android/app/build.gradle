@@ -83,23 +83,21 @@ android {
 
     sourceSets {
         main {
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+            def qtJavaDirs = ['src/main/java', 'src/main/sdl-java', 'src/qt/java']
+            if (hasQtAndroid && file("${qtAndroidDir}/src/android/java/src").isDirectory()) {
+                qtJavaDirs << "${qtAndroidDir}/src/android/java/src"
+            }
+            java.srcDirs = qtJavaDirs
+            def qtResDirs = ['src/main/res']
             if (hasQtAndroid) {
-                manifest.srcFile 'src/qt/AndroidManifest.xml'
-                def qtJavaDirs = ['src/main/java', 'src/main/sdl-java', 'src/qt/java']
-                if (file("${qtAndroidDir}/src/android/java/src").isDirectory()) {
-                    qtJavaDirs << "${qtAndroidDir}/src/android/java/src"
-                }
-                java.srcDirs = qtJavaDirs
-                def qtResDirs = ['src/main/res', "${buildDir}/generated/qt-res"]
+                qtResDirs << "${buildDir}/generated/qt-res"
                 if (file("${qtAndroidDir}/src/android/java/res").isDirectory()) {
                     qtResDirs << "${qtAndroidDir}/src/android/java/res"
                 }
-                res.srcDirs = qtResDirs
                 jniLibs.srcDirs = ['src/main/jniLibs']
-            } else {
-                manifest.srcFile 'src/main/AndroidManifest.xml'
-                java.srcDirs = ['src/main/java', 'src/main/sdl-java']
             }
+            res.srcDirs = qtResDirs
             assets.srcDirs = ['src/main/assets']
         }
     }
@@ -112,6 +110,7 @@ android {
 }
 
 dependencies {
+    implementation 'io.github.webrtc-sdk:android:125.6422.06'
     if (hasQtAndroid) {
         implementation 'androidx.core:core:1.13.1'
         implementation fileTree(dir: "${qtAndroidDir}/jar", include: ['*.jar'])

@@ -1,4 +1,7 @@
 #include "game/core/Gui.hpp"
+#if LCE_PLATFORM_PC
+#include "platform/pc/PcWindow.hpp"
+#endif
 
 #include "game/core/ChatScreen.hpp"
 #include "game/core/StringIds.hpp"
@@ -429,7 +432,19 @@ void Gui::render(float partialTick, bool hideGui, int width, int height)
                 GlStateManager::enableColorMaterial();
                 GlStateManager::pushMatrix();
                 GlStateManager::translatef(static_cast<float>(x + 10), static_cast<float>(y + 17), 50.0f);
-                GlStateManager::scalef(-12.0f, 12.0f, 12.0f);
+                float dollAspectFix = 1.0f;
+#if LCE_PLATFORM_PC
+                {
+                    int dw = 0, dh = 0;
+                    PcWindowGetDrawableSize(&dw, &dh);
+                    if (dw > 0 && dh > 0)
+                    {
+                        float displayAspect = static_cast<float>(dw) / static_cast<float>(dh);
+                        dollAspectFix = Mth::clamp((16.0f / 9.0f) / displayAspect, 0.5f, 2.0f);
+                    }
+                }
+#endif
+                GlStateManager::scalef(-12.0f * dollAspectFix, 12.0f, 12.0f);
                 GlStateManager::rotatef(180.0f, 0.0f, 0.0f, 1.0f);
                 const float savedYRot = mMinecraft->mPlayer->mYRot;
                 const float savedYRotO = mMinecraft->mPlayer->mYRotO;

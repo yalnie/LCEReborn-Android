@@ -54,6 +54,7 @@ public class LiveBridge {
     private String lastShownProfile = "";
     private String lastWorldSpec = "0";
     private HostRelaySession hostSession = null;
+    private P2PBridge.HostSession p2pHostSession = null;
     private long lastWorldPoll = 0;
     private long lastSocialPoll = 0;
     private long lastPresence = 0;
@@ -286,11 +287,19 @@ public class LiveBridge {
             }
             hostSession = new HostRelaySession(worldName, visibility, mmObj, gamePort);
             hostSession.start();
+            if (P2PBridge.isAvailable()) {
+                p2pHostSession = new P2PBridge.HostSession(API_BASE, token, worldName, visibility, mmObj, gamePort);
+                p2pHostSession.start();
+            }
         } catch (Exception ignored) {
         }
     }
 
     private void stopHostSession() {
+        if (p2pHostSession != null) {
+            p2pHostSession.stop();
+            p2pHostSession = null;
+        }
         if (hostSession != null) {
             hostSession.stop();
             hostSession = null;
@@ -311,7 +320,8 @@ public class LiveBridge {
                 String owner = s.optString("owner", "");
                 if (ownerId <= 0 || owner.isEmpty()) continue;
                 if (!myUsername.isEmpty() && owner.equalsIgnoreCase(myUsername)) continue;
-                if (s.optJSONObject("relay") == null && s.optJSONObject("direct") == null) continue;
+                if (s.optJSONObject("relay") == null && s.optJSONObject("direct") == null
+                        && (s.optJSONObject("p2p") == null || s.optJSONObject("p2p").optInt("version", 0) != 1)) continue;
                 desired.put(ownerId, s);
             }
 
@@ -615,8 +625,20 @@ public class LiveBridge {
 
                 JSONObject s = listing;
                 if (s == null) throw new IOException("No server listing");
+                JSONObject p2p = s.optJSONObject("p2p");
                 JSONObject relay = s.optJSONObject("relay");
                 JSONObject direct = s.optJSONObject("direct");
+
+                // Try direct ICE/STUN P2P first for real game joins (skip for status probes if relay exists)
+                boolean hasLegacyEndpoint = (relay != null || direct != null);
+                if (p2p != null && p2p.optInt("version", 0) == 1 && P2PBridge.isAvailable()
+                        && (!"probe".equals(purpose) || !hasLegacyEndpoint)) {
+                    String hostId = p2p.optString("host_id", "");
+                    if (P2PBridge.connectGuest(API_BASE, token, ownerId, hostId, client, peekBuf, peekLen)) {
+                        return;
+                    }
+                }
+
                 boolean useRelay = relay != null;
                 JSONObject endpoint = useRelay ? relay : direct;
                 if (endpoint == null) throw new IOException("No endpoint");

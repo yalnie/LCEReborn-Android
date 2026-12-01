@@ -154,12 +154,11 @@ std::wstring UIComponent_Tooltips::getMoviePath()
 
 double UIComponent_Tooltips::getSafeZoneHalfWidth()
 {
-    float screenWidth = gConsoleUIController.getScreenWidth();
     float halfWidth;
     if (gRenderer->IsHiDef() == 0)
         halfWidth = m_stageWidth * 0.075f;
     else
-        halfWidth = screenWidth * 0.05f;
+        halfWidth = m_stageWidth * 0.05f;
     return halfWidth;
 }
 
