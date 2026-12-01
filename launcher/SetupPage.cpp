@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -107,9 +108,12 @@ SetupPage::SetupPage(QWidget* parent)
     localSteps->addWidget(localHint);
     localSteps->addWidget(MakeStep(1, "Base game", "The extracted title folder of Minecraft: Wii U Edition, with code, "
                                               "content and meta inside.",
-                              &mBase, false));
+                              &mBase, StepKind::Base));
     localSteps->addWidget(MakeStep(2, "Update 688", "The extracted folder of the game's update, version 688.", &mUpdate,
-                              true));
+                              StepKind::Update));
+    localSteps->addWidget(MakeStep(3, "TU80 update (optional)",
+                                   "Optional TU80 assets .zip archive to overlay onto the game content.", &mTu80,
+                                   StepKind::Tu80));
     steps->addWidget(mLocalFields);
     steps->addStretch(1);
     steps->addWidget(mProgress);
@@ -132,6 +136,7 @@ SetupPage::SetupPage(QWidget* parent)
     QSettings settings(LauncherPaths::SettingsFile(), QSettings::IniFormat);
     mBase.field->setText(settings.value("gameFiles/baseDump").toString());
     mUpdate.field->setText(settings.value("gameFiles/updateDump").toString());
+    mTu80.field->setText(settings.value("gameFiles/tu80Archive").toString());
 
     mValidateTimer->setSingleShot(true);
     mValidateTimer->setInterval(250);
@@ -166,7 +171,7 @@ SetupPage::~SetupPage()
     }
 }
 
-QWidget* SetupPage::MakeStep(int number, const QString& title, const QString& hint, Step* step, bool isUpdate)
+QWidget* SetupPage::MakeStep(int number, const QString& title, const QString& hint, Step* step, StepKind kind)
 {
     auto* widget = new QWidget(this);
     auto* column = new QVBoxLayout(widget);
@@ -178,8 +183,10 @@ QWidget* SetupPage::MakeStep(int number, const QString& title, const QString& hi
     hintLabel->setObjectName("StepHint");
     hintLabel->setWordWrap(true);
     step->field = new QLineEdit(widget);
-    step->field->setPlaceholderText(QDir::toNativeSeparators(isUpdate ? ".../Minecraft Wii U Edition [Update]"
-                                                                      : ".../Minecraft Wii U Edition [Game]"));
+    const QString placeholder = kind == StepKind::Tu80     ? ".../TU80-Update.zip"
+                                : kind == StepKind::Update ? ".../Minecraft Wii U Edition [Update]"
+                                                           : ".../Minecraft Wii U Edition [Game]";
+    step->field->setPlaceholderText(QDir::toNativeSeparators(placeholder));
     step->check = new QLabel(widget);
     step->check->setWordWrap(true);
     step->valid = false;
@@ -195,11 +202,21 @@ QWidget* SetupPage::MakeStep(int number, const QString& title, const QString& hi
     column->addWidget(step->check);
 
     connect(step->field, &QLineEdit::textChanged, mValidateTimer, qOverload<>(&QTimer::start));
-    connect(browse, &QPushButton::clicked, this, [this, step, title] {
-        const QString folder = QFileDialog::getExistingDirectory(this, "Choose the " + title.toLower() + " folder",
-                                                                 step->field->text());
-        if (!folder.isEmpty())
-            step->field->setText(QDir::toNativeSeparators(folder));
+    connect(browse, &QPushButton::clicked, this, [this, step, title, kind] {
+        if (kind == StepKind::Tu80)
+        {
+            const QString file = QFileDialog::getOpenFileName(this, "Choose the TU80 update zip", step->field->text(),
+                                                              "ZIP archives (*.zip);;All files (*)");
+            if (!file.isEmpty())
+                step->field->setText(file.startsWith("content://") ? file : QDir::toNativeSeparators(file));
+        }
+        else
+        {
+            const QString folder = QFileDialog::getExistingDirectory(this, "Choose the " + title.toLower() + " folder",
+                                                                     step->field->text());
+            if (!folder.isEmpty())
+                step->field->setText(QDir::toNativeSeparators(folder));
+        }
     });
     return widget;
 }
@@ -225,7 +242,32 @@ void SetupPage::Validate()
         else
             SetCheck(step->check, error, "StepBad");
     }
-    mImport->setEnabled(!IsBusy() && mBase.valid && mUpdate.valid);
+
+    const QString tu80Raw = mTu80.field->text().trimmed();
+    const QString tu80Path = tu80Raw.startsWith("content://") ? tu80Raw : QDir::fromNativeSeparators(tu80Raw);
+    if (tu80Path.isEmpty())
+    {
+        mTu80.valid = true;
+        SetCheck(mTu80.check, "Optional. Select a TU80 .zip archive to install TU80 assets.", "StepHint");
+    }
+    else
+    {
+        QString error;
+        mTu80.valid = AssetPreparer::CheckTu80Source(tu80Path, &error);
+        if (mTu80.valid)
+            SetCheck(mTu80.check, "TU80 update archive ready to apply.", "StepGood");
+        else
+            SetCheck(mTu80.check, error, "StepBad");
+    }
+
+    const bool hasExistingAssets = QFileInfo(LauncherPaths::ContentCheckFile()).isFile();
+    const bool fullImportReady = mBase.valid && mUpdate.valid && mTu80.valid;
+    const bool tu80OnlyReady = !fullImportReady && hasExistingAssets && !tu80Path.isEmpty() && mTu80.valid;
+    if (tu80OnlyReady)
+        mImport->SetLabels("Apply TU80 update", "Extracts TU80 assets into the game");
+    else
+        mImport->SetLabels("Import game files", "Copies the content into the launcher");
+    mImport->setEnabled(!IsBusy() && (fullImportReady || tu80OnlyReady));
 }
 
 void SetupPage::SetCanGoBack(bool canGoBack)
@@ -237,16 +279,25 @@ void SetupPage::SetCanGoBack(bool canGoBack)
 void SetupPage::Start()
 {
     Validate();
-    if (!mBase.valid || !mUpdate.valid || IsBusy())
+    const QString tu80Raw = mTu80.field->text().trimmed();
+    const QString tu80Path = tu80Raw.startsWith("content://") ? tu80Raw : QDir::fromNativeSeparators(tu80Raw);
+    const bool hasExistingAssets = QFileInfo(LauncherPaths::ContentCheckFile()).isFile();
+    const bool fullImportReady = mBase.valid && mUpdate.valid && mTu80.valid;
+    const bool tu80OnlyReady = !fullImportReady && hasExistingAssets && !tu80Path.isEmpty() && mTu80.valid;
+    if ((!fullImportReady && !tu80OnlyReady) || IsBusy())
         return;
+
     QSettings settings(LauncherPaths::SettingsFile(), QSettings::IniFormat);
     settings.setValue("gameFiles/baseDump", mBase.field->text().trimmed());
     settings.setValue("gameFiles/updateDump", mUpdate.field->text().trimmed());
+    settings.setValue("gameFiles/tu80Archive", tu80Raw);
 
     mThread = new QThread(this);
-    mPreparer = new AssetPreparer(QDir::fromNativeSeparators(mBase.field->text().trimmed()),
-                                  QDir::fromNativeSeparators(mUpdate.field->text().trimmed()),
-                                  LauncherPaths::AssetsDir());
+    mPreparer = new AssetPreparer(
+        fullImportReady ? QDir::fromNativeSeparators(mBase.field->text().trimmed()) : QString(),
+        fullImportReady ? QDir::fromNativeSeparators(mUpdate.field->text().trimmed()) : QString(),
+        LauncherPaths::AssetsDir(),
+        tu80Path);
     mPreparer->moveToThread(mThread);
     connect(mThread, &QThread::started, mPreparer, &AssetPreparer::Run);
     connect(mPreparer, &AssetPreparer::Progress, this, &SetupPage::OnProgress);
@@ -256,8 +307,8 @@ void SetupPage::Start()
 
     SetBusy(true);
     mProgress->setValue(0);
-    SetCheck(mProgressText, "Reading your dumps...", "StepHint");
-    emit Message(LogLevel::Info, "Importing the game files.");
+    SetCheck(mProgressText, tu80OnlyReady ? "Applying TU80 update..." : "Reading your dumps...", "StepHint");
+    emit Message(LogLevel::Info, tu80OnlyReady ? "Applying the TU80 update." : "Importing the game files.");
     mThread->start();
 }
 
@@ -265,8 +316,10 @@ void SetupPage::SetBusy(bool busy)
 {
     mBase.field->setEnabled(!busy);
     mUpdate.field->setEnabled(!busy);
+    mTu80.field->setEnabled(!busy);
     mBase.browse->setEnabled(!busy);
     mUpdate.browse->setEnabled(!busy);
+    mTu80.browse->setEnabled(!busy);
     mImport->setVisible(!busy);
     mDownload->setVisible(!busy);
     mLocalFields->setVisible(!busy);

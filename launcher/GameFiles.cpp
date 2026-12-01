@@ -10,9 +10,14 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QMap>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStorageInfo>
+#include <QTemporaryDir>
+#if defined(Q_OS_ANDROID)
+#include <QJniObject>
+#endif
 
 #include "LauncherPaths.hpp"
 #include "platform/BuiltInPacks.hpp"
@@ -53,9 +58,42 @@ QMap<QString, QString> ContentFiles(const QString& dump)
 }
 }
 
-AssetPreparer::AssetPreparer(const QString& baseDump, const QString& updateDump, const QString& assetsDir)
-    : mBaseDump(baseDump), mUpdateDump(updateDump), mAssetsDir(assetsDir), mCancelled(false)
+AssetPreparer::AssetPreparer(const QString& baseDump, const QString& updateDump, const QString& assetsDir,
+                             const QString& tu80Source)
+    : mBaseDump(baseDump), mUpdateDump(updateDump), mAssetsDir(assetsDir), mTu80Source(tu80Source), mCancelled(false)
 {
+}
+
+bool AssetPreparer::CheckTu80Source(const QString& path, QString* error)
+{
+    if (path.isEmpty())
+    {
+        *error = "Choose a TU80 update .zip file.";
+        return false;
+    }
+#if defined(Q_OS_ANDROID)
+    if (path.startsWith("content://", Qt::CaseInsensitive))
+        return true;
+#endif
+    const QFileInfo info(path);
+    if (!info.exists())
+    {
+        *error = "This file or folder doesn't exist.";
+        return false;
+    }
+    if (info.isFile())
+    {
+        if (!path.endsWith(".zip", Qt::CaseInsensitive))
+        {
+            *error = "Choose a .zip archive or an extracted TU80 folder.";
+            return false;
+        }
+        return true;
+    }
+    if (info.isDir())
+        return true;
+    *error = "Choose a .zip archive or an extracted TU80 folder.";
+    return false;
 }
 
 bool AssetPreparer::CheckDump(const QString& path, bool isUpdate, int* version, QString* error)
@@ -135,9 +173,27 @@ bool AssetPreparer::Prepare(QString* error)
     QElapsedTimer clock;
     clock.start();
 
+    if (mBaseDump.isEmpty() && mUpdateDump.isEmpty() && !mTu80Source.isEmpty())
+    {
+        if (!QFileInfo(mAssetsDir + "/Common/Media/MediaWiiU.arc").isFile())
+        {
+            *error = "Import the base game and Update 688 first before applying the TU80 update.";
+            return false;
+        }
+        emit Message(LogLevel::Info, "Applying TU80 update onto existing game files...");
+        emit Progress(0, 1, 0, 1);
+        if (!ApplyTu80Overlay(mTu80Source, mAssetsDir, error))
+            return false;
+        emit Progress(1, 1, 1, 1);
+        emit Message(LogLevel::Info, "TU80 update applied successfully.");
+        return true;
+    }
+
     int updateVersion = 0;
     int baseVersion = 0;
     if (!CheckDump(mUpdateDump, true, &updateVersion, error) || !CheckDump(mBaseDump, false, &baseVersion, error))
+        return false;
+    if (!mTu80Source.isEmpty() && !CheckTu80Source(mTu80Source, error))
         return false;
     emit Message(LogLevel::Info, QString("Base game version %1 and update version %2 found.").arg(baseVersion).arg(
                                      updateVersion));
@@ -192,6 +248,13 @@ bool AssetPreparer::Prepare(QString* error)
     }
     emit Progress(filesTotal, filesTotal, bytesDone, bytesTotal);
 
+    if (!mTu80Source.isEmpty())
+    {
+        emit Message(LogLevel::Info, "Applying TU80 update...");
+        if (!ApplyTu80Overlay(mTu80Source, staging, error))
+            return false;
+    }
+
     QJsonObject assets;
     assets.insert("files", filesTotal);
     assets.insert("bytes", bytesDone);
@@ -233,6 +296,116 @@ bool AssetPreparer::Prepare(QString* error)
                                      .arg(baseCount - overridden)
                                      .arg(updateFiles.size())
                                      .arg(overridden));
+    return true;
+}
+
+bool AssetPreparer::ApplyTu80Overlay(const QString& source, const QString& destDir, QString* error)
+{
+    if (!CheckTu80Source(source, error))
+        return false;
+
+    const QFileInfo info(source);
+    const bool isArchive = !info.isDir();
+
+#if defined(Q_OS_ANDROID)
+    if (isArchive)
+    {
+        const QJniObject jSource = QJniObject::fromString(source);
+        const QJniObject jDest = QJniObject::fromString(destDir);
+        const QJniObject result = QJniObject::callStaticObjectMethod(
+            "xyz/lcereborn/client/QtLauncherActivity",
+            "extractZipOverlay",
+            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            jSource.object<jstring>(), jDest.object<jstring>());
+        const QString err = result.isValid() ? result.toString() : QString("Failed to call Android zip extractor.");
+        if (!err.isEmpty())
+        {
+            *error = err;
+            return false;
+        }
+        return true;
+    }
+#endif
+
+    QTemporaryDir tempDir;
+    QString overlayRoot = source;
+    if (isArchive)
+    {
+        if (!tempDir.isValid())
+        {
+            *error = "Could not create a temporary folder to unpack the TU80 archive.";
+            return false;
+        }
+        QProcess tar;
+        tar.start("tar", QStringList() << "-xf" << source << "-C" << tempDir.path());
+        if (!tar.waitForStarted(10000) || !tar.waitForFinished(-1) || tar.exitCode() != 0)
+        {
+            *error = "Could not unpack the TU80 zip archive: " + QString::fromUtf8(tar.readAllStandardError()).trimmed();
+            return false;
+        }
+        overlayRoot = tempDir.path();
+    }
+
+    auto resolveContentRoot = [](const QString& dir) -> QString {
+        auto hasTopContent = [](const QString& candidate) {
+            return QFileInfo(candidate + "/Common").isDir() || QFileInfo(candidate + "/WiiU").isDir()
+                   || QFileInfo(candidate + "/music").isDir() || QFileInfo(candidate + "/custom-villages").isDir();
+        };
+        if (hasTopContent(dir))
+            return dir;
+        if (QFileInfo(dir + "/content").isDir() && hasTopContent(dir + "/content"))
+            return dir + "/content";
+        if (QFileInfo(dir + "/assets").isDir() && hasTopContent(dir + "/assets"))
+            return dir + "/assets";
+        const QFileInfoList entries = QDir(dir).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (entries.size() == 1)
+        {
+            const QString child = entries.first().absoluteFilePath();
+            if (hasTopContent(child))
+                return child;
+            if (QFileInfo(child + "/content").isDir() && hasTopContent(child + "/content"))
+                return child + "/content";
+            if (QFileInfo(child + "/assets").isDir() && hasTopContent(child + "/assets"))
+                return child + "/assets";
+        }
+        return dir;
+    };
+
+    const QString root = resolveContentRoot(overlayRoot);
+    const QDir rootDir(root);
+    QList<QPair<QString, QString>> files;
+    qint64 bytesTotal = 0;
+    QDirIterator it(root, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext())
+    {
+        const QString full = it.next();
+        const QString rel = rootDir.relativeFilePath(full);
+        files.append({full, destDir + "/" + rel});
+        bytesTotal += QFileInfo(full).size();
+    }
+    if (files.isEmpty())
+    {
+        *error = "The selected TU80 archive or folder contains no files.";
+        return false;
+    }
+
+    qint64 bytesDone = 0;
+    qint64 filesDone = 0;
+    const qint64 filesTotal = files.size();
+    emit Progress(0, filesTotal, 0, bytesTotal);
+    for (const auto& pair : files)
+    {
+        if (!QDir().mkpath(QFileInfo(pair.second).absolutePath()))
+        {
+            *error = QString("%1 could not be created.").arg(QDir::toNativeSeparators(QFileInfo(pair.second).absolutePath()));
+            return false;
+        }
+        if (!CopyFile(pair.first, pair.second, &bytesDone, bytesTotal, filesDone, filesTotal, error))
+            return false;
+        ++filesDone;
+    }
+    emit Progress(filesTotal, filesTotal, bytesDone, bytesTotal);
     return true;
 }
 

@@ -41,7 +41,14 @@ private:
         bool valid;
     };
 
-    QWidget* MakeStep(int number, const QString& title, const QString& hint, Step* step, bool isUpdate);
+    enum class StepKind
+    {
+        Base,
+        Update,
+        Tu80
+    };
+
+    QWidget* MakeStep(int number, const QString& title, const QString& hint, Step* step, StepKind kind);
     void Validate();
     void Start();
     void Download();
@@ -51,6 +58,7 @@ private:
 
     Step mBase;
     Step mUpdate;
+    Step mTu80;
     PlayButton* mImport;
     PlayButton* mDownload;
     QPushButton* mCancel;

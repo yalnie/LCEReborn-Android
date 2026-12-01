@@ -212,4 +212,93 @@ public class QtLauncherActivity extends QtActivity {
             sDownloader = null;
         }
     }
+
+    public static String extractZipOverlay(String zipPathOrUri, String destDirPath) {
+        QtLauncherActivity activity = sInstance;
+        if (activity == null) {
+            return "Launcher activity is not available.";
+        }
+        File destDir = new File(destDirPath);
+        destDir.mkdirs();
+        try {
+            String destCanonical = destDir.getCanonicalPath() + File.separator;
+            InputStream rawStream;
+            if (zipPathOrUri != null && zipPathOrUri.startsWith("content://")) {
+                rawStream = activity.getContentResolver().openInputStream(android.net.Uri.parse(zipPathOrUri));
+                if (rawStream == null) {
+                    return "Could not open the selected TU80 zip file.";
+                }
+            } else {
+                rawStream = new java.io.FileInputStream(zipPathOrUri);
+            }
+            int extractedCount = 0;
+            try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.BufferedInputStream(rawStream))) {
+                java.util.zip.ZipEntry entry;
+                byte[] buf = new byte[65536];
+                String[] knownRoots = new String[] { "Common/", "WiiU/", "music/", "custom-villages/" };
+                while ((entry = zis.getNextEntry()) != null) {
+                    String name = entry.getName().replace('\\', '/');
+                    while (name.startsWith("/")) {
+                        name = name.substring(1);
+                    }
+                    if (name.isEmpty() || name.contains("..")) {
+                        zis.closeEntry();
+                        continue;
+                    }
+                    String rel = null;
+                    for (String root : knownRoots) {
+                        if (name.startsWith(root)) {
+                            rel = name;
+                            break;
+                        }
+                        int idx = name.indexOf("/" + root);
+                        if (idx >= 0) {
+                            rel = name.substring(idx + 1);
+                            break;
+                        }
+                    }
+                    if (rel == null) {
+                        int contentIdx = name.indexOf("/content/");
+                        int assetsIdx = name.indexOf("/assets/");
+                        if (contentIdx >= 0) {
+                            rel = name.substring(contentIdx + "/content/".length());
+                        } else if (assetsIdx >= 0) {
+                            rel = name.substring(assetsIdx + "/assets/".length());
+                        } else {
+                            rel = name;
+                        }
+                    }
+                    if (rel.isEmpty()) {
+                        zis.closeEntry();
+                        continue;
+                    }
+                    File out = new File(destDir, rel);
+                    if (!out.getCanonicalPath().startsWith(destCanonical)) {
+                        return "Unsafe path in zip archive: " + entry.getName();
+                    }
+                    if (entry.isDirectory()) {
+                        out.mkdirs();
+                    } else {
+                        if (out.getParentFile() != null) {
+                            out.getParentFile().mkdirs();
+                        }
+                        try (java.io.BufferedOutputStream bos = new java.io.BufferedOutputStream(new FileOutputStream(out))) {
+                            int n;
+                            while ((n = zis.read(buf)) > 0) {
+                                bos.write(buf, 0, n);
+                            }
+                        }
+                        extractedCount++;
+                    }
+                    zis.closeEntry();
+                }
+            }
+            if (extractedCount == 0) {
+                return "The selected TU80 zip archive contains no files.";
+            }
+            return "";
+        } catch (Exception e) {
+            return "Failed to extract TU80 zip: " + (e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+    }
 }
