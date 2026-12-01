@@ -114,7 +114,7 @@ endif()
 FetchContent_Declare(opus
   URL ${opus_release_urls}
   URL_HASH SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
-  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  ${LCE_FETCH_TIMESTAMP_ARG})
 FetchContent_MakeAvailable(opus)
 
 # RNNoise v0.1 includes its default model in the source archive, so release builds
