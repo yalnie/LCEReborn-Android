@@ -114,7 +114,7 @@ int main(int argc, char** argv)
     });
     window.show();
 #else
-    window.showMaximized();
+    window.showFullScreen();
 #endif
     if (!joinLink.isEmpty()) QTimer::singleShot(0, &window, [&window, joinLink] {
         window.JoinLiveWorld(LiveJoin::OwnerIdFromUrl(joinLink));

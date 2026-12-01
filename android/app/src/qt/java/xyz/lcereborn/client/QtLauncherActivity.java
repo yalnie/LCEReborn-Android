@@ -29,6 +29,7 @@ public class QtLauncherActivity extends QtActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         sInstance = this;
+        configureQtDisplayScale();
         ensureResourcesCopied();
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -75,6 +76,23 @@ public class QtLauncherActivity extends QtActivity {
                 nativeOnGameFinished(exitCode, crashed);
             } catch (UnsatisfiedLinkError ignored) {
             }
+        }
+    }
+
+    private void configureQtDisplayScale() {
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            int physW = Math.max(dm.widthPixels, dm.heightPixels);
+            int physH = Math.min(dm.widthPixels, dm.heightPixels);
+            if (physW > 0 && physH > 0) {
+                float scale = Math.min(physW / 1280.0f, physH / 720.0f);
+                float maxScale = Math.max(1.0f, dm.density);
+                scale = Math.max(0.5f, Math.min(scale, maxScale));
+                android.system.Os.setenv("QT_ENABLE_HIGHDPI_SCALING", "0", true);
+                android.system.Os.setenv("QT_SCALE_FACTOR", String.format(java.util.Locale.US, "%.3f", scale), true);
+            }
+        } catch (Exception ignored) {
         }
     }
 

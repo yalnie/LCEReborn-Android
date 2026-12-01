@@ -395,7 +395,58 @@ GLenum FormatFromName(const std::string& rawName)
     for (const auto& entry : kFormats)
     {
         if (name == entry.name)
+        {
+#if defined(__ANDROID__)
+            // Map desktop-only / non-color-renderable FBO formats to OpenGL ES 3.2 color-renderable equivalents.
+            switch (entry.format)
+            {
+            case Gl::RGB8:
+            case Gl::R3_G3_B2:
+            case Gl::RGB4:
+            case Gl::RGB5:
+            case Gl::RGB10:
+            case Gl::RGB12:
+            case Gl::RGBA2:
+            case Gl::RGBA12:
+                return Gl::RGBA8;
+            case Gl::R8_SNORM:
+            case Gl::R16:
+            case Gl::R16_SNORM:
+                return Gl::R16F;
+            case Gl::RG8_SNORM:
+            case Gl::RG16:
+            case Gl::RG16_SNORM:
+                return Gl::RG16F;
+            case Gl::RGB8_SNORM:
+            case Gl::RGBA8_SNORM:
+            case Gl::RGB16:
+            case Gl::RGBA16:
+            case Gl::RGB16_SNORM:
+            case Gl::RGBA16_SNORM:
+            case Gl::RGB16F:
+            case Gl::RGB9_E5:
+                return Gl::RGBA16F;
+            case Gl::RGB32F:
+                return Gl::RGBA32F;
+            case Gl::RGB8I:
+                return Gl::RGBA8I;
+            case Gl::RGB8UI:
+                return Gl::RGBA8UI;
+            case Gl::RGB16I:
+                return Gl::RGBA16I;
+            case Gl::RGB16UI:
+                return Gl::RGBA16UI;
+            case Gl::RGB32I:
+                return Gl::RGBA32I;
+            case Gl::RGB32UI:
+                return Gl::RGBA32UI;
+            default:
+                return entry.format;
+            }
+#else
             return entry.format;
+#endif
+        }
     }
     return 0;
 }

@@ -150,9 +150,14 @@ bool PcWindowCreate(int width, int height)
 #if LCE_PLATFORM_SWITCH
     SwitchLogStartupStage("Creating the SDL window");
 #endif
+#if defined(__ANDROID__)
+    sWindow = SDL_CreateWindow(WindowTitle().c_str(), width, height,
+                               SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#else
     sWindow = SDL_CreateWindow(WindowTitle().c_str(), width, height,
                                SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN
                                    | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+#endif
     if (sWindow == NULL)
     {
         LOG_FATAL(sLog, "SDL_CreateWindow failed: %s", SDL_GetError());

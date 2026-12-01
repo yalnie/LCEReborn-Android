@@ -775,10 +775,11 @@ class SDLGenericMotionListener_API14 implements View.OnGenericMotionListener {
         int pointerCount = event.getPointerCount();
         boolean consumed = false;
 
+        boolean isRelative = checkRelativeEvent(event);
         for (int i = 0; i < pointerCount; i++) {
             int toolType = event.getToolType(i);
 
-            if (toolType == MotionEvent.TOOL_TYPE_MOUSE) {
+            if (toolType == MotionEvent.TOOL_TYPE_MOUSE || isRelative) {
                 switch (action) {
                     case MotionEvent.ACTION_SCROLL:
                         x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, i);
@@ -788,10 +789,27 @@ class SDLGenericMotionListener_API14 implements View.OnGenericMotionListener {
                         break;
 
                     case MotionEvent.ACTION_HOVER_MOVE:
+                    case MotionEvent.ACTION_MOVE:
                         x = getEventX(event, i);
                         y = getEventY(event, i);
 
-                        SDLActivity.onNativeMouse(0, action, x, y, checkRelativeEvent(event));
+                        SDLActivity.onNativeMouse(event.getButtonState(), action, x, y, isRelative);
+                        consumed = true;
+                        break;
+
+                    case MotionEvent.ACTION_DOWN:
+                    case MotionEvent.ACTION_BUTTON_PRESS:
+                        x = getEventX(event, i);
+                        y = getEventY(event, i);
+                        SDLActivity.onNativeMouse(event.getButtonState(), MotionEvent.ACTION_DOWN, x, y, isRelative);
+                        consumed = true;
+                        break;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_BUTTON_RELEASE:
+                        x = getEventX(event, i);
+                        y = getEventY(event, i);
+                        SDLActivity.onNativeMouse(event.getButtonState(), MotionEvent.ACTION_UP, x, y, isRelative);
                         consumed = true;
                         break;
 
@@ -934,10 +952,14 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
         }
 
         if (!SDLActivity.isDeXMode() || Build.VERSION.SDK_INT >= 27 /* Android 8.1 (O_MR1) */) {
-            if (enabled) {
-                SDLActivity.getContentView().requestPointerCapture();
-            } else {
-                SDLActivity.getContentView().releasePointerCapture();
+            View target = SDLActivity.mSurface != null ? SDLActivity.mSurface : SDLActivity.getContentView();
+            if (target != null) {
+                if (enabled) {
+                    target.requestFocus();
+                    target.requestPointerCapture();
+                } else {
+                    target.releasePointerCapture();
+                }
             }
             mRelativeModeEnabled = enabled;
             return true;
@@ -955,7 +977,11 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
         }
 
         if (mRelativeModeEnabled && !SDLActivity.isDeXMode()) {
-            SDLActivity.getContentView().requestPointerCapture();
+            View target = SDLActivity.mSurface != null ? SDLActivity.mSurface : SDLActivity.getContentView();
+            if (target != null) {
+                target.requestFocus();
+                target.requestPointerCapture();
+            }
         }
     }
 

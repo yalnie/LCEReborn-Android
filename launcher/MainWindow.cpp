@@ -164,7 +164,11 @@ MainWindow::MainWindow(ProfileStore& store, QWidget* parent)
 {
     setWindowTitle(QString("LCEReborn Launcher - %1").arg(BuildVersion()));
     resize(1280, 720);
+#if defined(Q_OS_ANDROID)
+    setMinimumSize(0, 0);
+#else
     setMinimumSize(960, 600);
+#endif
 
     mPages->addWidget(mNews);
     mPages->addWidget(mLog);

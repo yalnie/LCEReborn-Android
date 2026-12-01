@@ -939,9 +939,14 @@ std::string GlslTranslator::RequalifyDeclarations(const std::string& source, con
 
 std::string GlslTranslator::VersionLine(int version)
 {
+#if defined(__ANDROID__)
+    (void)version;
+    return "#version 320 es";
+#else
     if (version >= 150)
         return "#version " + std::to_string(version) + " core";
     return "#version " + std::to_string(version);
+#endif
 }
 
 std::string GlslTranslator::Emit(int version, const std::string& header, const std::string& footer,
@@ -949,7 +954,24 @@ std::string GlslTranslator::Emit(int version, const std::string& header, const s
 {
     std::string out = VersionLine(version) + "\n";
     for (const std::string& extension : mLeadingExtensions)
+    {
+#if defined(__ANDROID__)
+        // Skip desktop-only GL_ARB / GL_NV / GL_EXT_gpu_shader4 extensions that fail on OpenGL ES drivers.
+        if (extension.find("GL_ARB_") != std::string::npos || extension.find("GL_NV_") != std::string::npos
+            || extension.find("GL_EXT_gpu_shader4") != std::string::npos)
+            continue;
+#endif
         out += extension + "\n";
+    }
+#if defined(__ANDROID__)
+    out += "precision highp float;\n"
+           "precision highp int;\n"
+           "precision highp sampler2D;\n"
+           "precision highp sampler2DShadow;\n"
+           "precision highp sampler3D;\n"
+           "precision highp samplerCube;\n"
+           "precision highp sampler2DArray;\n";
+#endif
 
     out += "#line 1 " + std::to_string(kHeaderSourceIndex) + "\n";
 

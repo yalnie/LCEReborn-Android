@@ -113,7 +113,17 @@ public class LCERebornActivity extends SDLActivity {
             getWindow().setAttributes(lp);
         }
         hideSystemBars();
-        capSurfaceResolutionTo1080p();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            View.OnGenericMotionListener motionListener = SDLActivity.getMotionListener();
+            View.OnCapturedPointerListener captureListener = (view, event) ->
+                motionListener != null && motionListener.onGenericMotion(view, event);
+            if (mLayout != null) {
+                mLayout.setOnCapturedPointerListener(captureListener);
+            }
+            if (mSurface != null) {
+                mSurface.setOnCapturedPointerListener(captureListener);
+            }
+        }
     }
 
     @Override
@@ -139,20 +149,6 @@ public class LCERebornActivity extends SDLActivity {
             liveBridge = null;
         }
         super.onDestroy();
-    }
-
-    private void capSurfaceResolutionTo1080p() {
-        if (mSurface == null) return;
-        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int w = Math.max(dm.widthPixels, dm.heightPixels);
-        int h = Math.min(dm.widthPixels, dm.heightPixels);
-        if (h > 1080) {
-            int targetH = 1080;
-            int targetW = Math.round((float) w * targetH / (float) h);
-            targetW = (targetW + 1) & ~1;
-            mSurface.getHolder().setFixedSize(targetW, targetH);
-        }
     }
 
     @Override
